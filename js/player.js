@@ -1,8 +1,11 @@
-// Live preview engine: keeps hidden <video>/<audio> elements in sync with the timeline clock and paints the canvas.
+// Live preview engine. Soundtracks play through Web Audio from the same decoded buffers the exporter mixes, so the
+// preview is sample-exact after any seek, and while playing the clock follows what is actually coming out of the
+// speakers (AudioContext output timestamp). A tap therefore records the moment the user heard, not a free-running
+// timer. <video> elements (clip sound/pictures) follow that clock.
 import { clamp } from './util.js';
 import { store, layout, duration } from './store.js';
 import { Renderer, levelAt } from './render.js';
-import { mediaUrl } from './media.js';
+import { mediaUrl, audioContext, audioBufferOf } from './media.js';
 
 export class Player {
   constructor(canvas) {
@@ -10,11 +13,12 @@ export class Player {
     this.time = 0; this.playing = false; this.dirty = true; this.onTime = () => {}; this.onState = () => {};
     this.videos = new Map(); this.images = new Map(); this.audios = new Map();
     this.last = 0; this.lastFix = 0; this.raf = 0; this.active = false;
+    this.bufs = new Map(); this.wa = null;   // decoded soundtrack buffers; active Web Audio schedule
     this._loop = this._loop.bind(this);
   }
   start() { if (!this.active) { this.active = true; this.last = performance.now(); this.raf = requestAnimationFrame(this._loop); } }
   stop() {
-    this.active = false; cancelAnimationFrame(this.raf); this.pause();
+    this.active = false; cancelAnimationFrame(this.raf); this.pause(); this.bufs.clear();
     for (const v of this.videos.values()) { v.pause(); v.removeAttribute('src'); v.load(); }
     for (const a of this.audios.values()) { a.pause(); a.removeAttribute('src'); a.load(); }
     this.videos.clear(); this.images.clear(); this.audios.clear(); this.time = 0;
@@ -32,11 +36,60 @@ export class Player {
   play() {
     if (this.playing || this.duration <= 0) return;
     if (this.time >= this.duration - 0.03) this.time = 0;
-    this.playing = true; this.last = performance.now(); this.onState(true);
+    this.playing = true; this.last = performance.now();
+    this._startWA();
+    this.onState(true);
   }
-  pause() { if (!this.playing) return; this.playing = false; this._sync(); this.onState(false); this.dirty = true; }
+  pause() { if (!this.playing) return; this.playing = false; this._stopWA(); this._sync(); this.onState(false); this.dirty = true; }
   toggle() { this.playing ? this.pause() : this.play(); }
-  seek(t) { this.time = clamp(t, 0, Math.max(0, this.duration)); this.dirty = true; this.lastFix = 0; this.onTime(this.time); }
+  seek(t) {
+    this.time = clamp(t, 0, Math.max(0, this.duration)); this.dirty = true; this.lastFix = 0;
+    if (this.playing && this.wa) { this._stopWA(); this._startWA(); }
+    this.onTime(this.time);
+  }
+
+  /** Starts decoding every soundtrack so playback can use exact Web Audio. Safe to call repeatedly. */
+  warmAudio() {
+    const p = store.project; if (!p) return;
+    for (const a of p.audio) {
+      const m = store.media.get(a.mediaId);
+      if (m && !this.bufs.has(m.id)) { this.bufs.set(m.id, undefined); audioBufferOf(m).then(b => { this.bufs.set(m.id, b || null); }); }
+    }
+  }
+  _audioSig(p) { return JSON.stringify(p.audio.map(a => [a.id, a.mediaId, a.start, a.in, a.out, a.volume, a.fadeIn, a.fadeOut])); }
+  _startWA() {
+    const p = store.project; if (!p || !p.audio.length) return;
+    this.warmAudio();
+    if (!p.audio.every(a => this.bufs.get(a.mediaId))) return;   // still decoding: element fallback
+    let ctx; try { ctx = audioContext(); ctx.resume?.(); } catch { return; }
+    const t0 = ctx.currentTime + 0.06, base = this.time, nodes = [];
+    for (const a of p.audio) {
+      const buf = this.bufs.get(a.mediaId), len = a.out - a.in, off = base - a.start;
+      if (off >= len) continue;
+      const pos = Math.max(0, off), when = t0 + Math.max(0, -off), dur = len - pos;
+      const src = ctx.createBufferSource(), g = ctx.createGain();
+      src.buffer = buf; src.connect(g); g.connect(ctx.destination);
+      const volAt = x => a.volume * (a.fadeIn > 0 ? clamp(x / a.fadeIn, 0, 1) : 1) * (a.fadeOut > 0 ? clamp((len - x) / a.fadeOut, 0, 1) : 1);
+      g.gain.setValueAtTime(volAt(pos), when);
+      if (a.fadeIn > 0 && pos < a.fadeIn) g.gain.linearRampToValueAtTime(volAt(a.fadeIn), when + (a.fadeIn - pos));
+      if (a.fadeOut > 0) { const fs = Math.max(pos, len - a.fadeOut); g.gain.setValueAtTime(volAt(fs), when + (fs - pos)); g.gain.linearRampToValueAtTime(0, when + dur); }
+      src.start(when, a.in + pos, dur); nodes.push(src);
+    }
+    this.wa = { ctx, t0, base, nodes, sig: this._audioSig(p) };
+    for (const el of this.audios.values()) if (!el.paused) el.pause();
+  }
+  _stopWA() {
+    if (!this.wa) return;
+    for (const n of this.wa.nodes) { try { n.stop(); } catch { /* already stopped */ } }
+    this.wa = null;
+  }
+  /** Timeline position of the sound the listener hears right now. */
+  _heard() {
+    const { ctx, t0, base } = this.wa;
+    let ct = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0);
+    try { const ts = ctx.getOutputTimestamp?.(); if (ts && ts.contextTime > 0 && ts.contextTime <= ctx.currentTime) ct = ts.contextTime; } catch { /* optional API */ }
+    return base + Math.max(0, ct - t0);
+  }
 
   _video(id) {
     let v = this.videos.get(id);
@@ -86,8 +139,10 @@ export class Player {
         if (nv && nv.paused && !nv.seeking && Math.abs(nv.currentTime - nx.clip.in) > 0.05) nv.currentTime = nx.clip.in;
       }
     }
+    if (this.wa && this.playing && this.wa.sig !== this._audioSig(p)) { this._stopWA(); this._startWA(); }   // edited while playing
     const live = new Set();
     for (const a of p.audio) {
+      if (this.wa) { live.add(a.id); const el = this.audios.get(a.id); if (el && !el.paused) el.pause(); continue; }
       live.add(a.id); let el = this.audios.get(a.id);
       const m = store.media.get(a.mediaId); if (!m) continue;
       if (!el) { el = new Audio(); el.preload = 'auto'; el.src = mediaUrl(m); this.audios.set(a.id, el); }
@@ -108,7 +163,8 @@ export class Player {
     this.raf = requestAnimationFrame(this._loop);
     const p = store.project; if (!p) return;
     if (this.playing) {
-      this.time += Math.min(0.1, (now - this.last) / 1000);
+      if (!this.wa && p.audio.length && p.audio.every(a => this.bufs.get(a.mediaId))) this._startWA();   // decoding finished
+      this.time = this.wa ? Math.max(this.time, this._heard()) : this.time + Math.min(0.1, (now - this.last) / 1000);
       if (this.time >= this.duration) { this.time = this.duration; this.playing = false; this.onState(false); }
       this.onTime(this.time); this.dirty = true;
     }

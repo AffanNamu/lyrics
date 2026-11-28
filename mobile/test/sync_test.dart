@@ -41,6 +41,14 @@ void main() {
       expect(parseLyrics(c['text'] as String).map((l) => [l.text, l.startMs, l.endMs]).toList(), c['expect']);
     });
   }
+  for (final c in (f['shift'] as List).cast<Map<String, dynamic>>()) {
+    test('shift: ${c['name']}', () {
+      final raw = c['lines'] as List;
+      final lines = [for (var i = 0; i < raw.length; i++) LyricLine(id: 's$i', text: (raw[i] as List)[0] as String, startMs: (raw[i] as List)[1] as int?, endMs: (raw[i] as List)[2] as int?)];
+      expect(shiftSynced(lines, c['deltaMs'] as int), c['moved']);
+      expect(lines.map((l) => [l.startMs, l.endMs]).toList(), c['expect']);
+    });
+  }
   test('LRC round trip keeps timestamps and never invents one', () {
     final back = parseLyrics(toLrc(parseLyrics('[00:00.00]Zero\n[00:15.20]Start\nUntimed')));
     expect(back.map((l) => [l.text, l.startMs]).toList(), [['Zero', 0], ['Start', 15200], ['Untimed', null]]);

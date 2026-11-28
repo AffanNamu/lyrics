@@ -30,7 +30,12 @@ class JustAudioPlayback implements Playback {
   @override
   Stream<bool> get playingStream => _p.playingStream;
   @override
-  Future<Duration?> setFile(String path) => _p.setFilePath(path);
+  // Exact seeking for MP3: Android's default guesses positions in variable-bitrate MP3s after a seek, so a tap made
+  // after seeking could be off by a second or more against the exact decode used for export. Index seeking builds
+  // a real time-to-byte map instead.
+  Future<Duration?> setFile(String path) => _p.setAudioSource(ProgressiveAudioSource(Uri.file(path),
+      options: const ProgressiveAudioSourceOptions(
+          androidExtractorOptions: AndroidExtractorOptions(constantBitrateSeekingEnabled: false, mp3Flags: AndroidExtractorOptions.flagMp3EnableIndexSeeking))));
   @override
   Future<void> play() async {
     unawaited(_p.play());

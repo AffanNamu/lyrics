@@ -154,6 +154,21 @@ Cue? activeCue(List<Cue> cues, num tMs) {
   return tMs < cues[hit].endMs ? cues[hit] : null;
 }
 
+/// Moves every synced line by [deltaMs] (same rule as js/sync.js shiftSynced). Returns the number moved.
+int shiftSynced(List<LyricLine> lines, int deltaMs) {
+  var n = 0;
+  for (final l in lines) {
+    if (!l.synced) continue;
+    l.startMs = l.startMs! + deltaMs < 0 ? 0 : l.startMs! + deltaMs;
+    if (l.endMs != null) {
+      final e = l.endMs! + deltaMs;
+      l.endMs = e > l.startMs! ? e : null;
+    }
+    n++;
+  }
+  return n;
+}
+
 /// JavaScript Math.round semantics (half rounds towards +infinity) so both apps produce identical integers.
 int _jsRound(double v) => (v + 0.5).floor();
 

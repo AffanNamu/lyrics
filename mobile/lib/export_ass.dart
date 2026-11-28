@@ -68,13 +68,13 @@ String buildAss(Project p) {
     final String body;
     switch (st.fx) {
       case 'karaoke':
-        body = '{$pos\\fad(150,150)}${_karaoke(text, d)}';
+        body = '{$pos\\fad(100,150)}${_karaoke(text, d)}';
       case 'pop':
         body = '{$pos\\fad(80,150)\\fscx55\\fscy55\\t(0,170,\\fscx110\\fscy110)\\t(170,260,\\fscx100\\fscy100)}${_escape(text)}';
       case 'boxed':
-        body = '{$pos\\fad(200,150)}${_escape(text)}';
+        body = '{$pos\\fad(120,150)}${_escape(text)}';
       default:
-        body = '{$pos\\fad(250,200)}${_escape(text)}';
+        body = '{$pos\\fad(120,200)}${_escape(text)}';
     }
     b.writeln('Dialogue: 0,${assTime(c.startMs)},${assTime(c.endMs)},Lyric,,0,0,0,,$body');
   }

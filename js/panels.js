@@ -1,7 +1,7 @@
 // Side panels: Media, Templates, Lyrics, Style and Edit (inspector for the selected item).
 import { h, icon, $, fmtTime, fmtBytes, toast, modal, confirmDialog, downloadBlob, uid, clamp, round3 } from './util.js';
 import { store, duration, layout, ASPECTS, clipDur, cuesOf } from './store.js';
-import { isSynced, applyVocalStart, activeCue } from './sync.js';
+import { isSynced, applyVocalStart, activeCue, shiftSynced } from './sync.js';
 import * as db from './db.js';
 import { importFile, kindOf } from './media.js';
 import { TEMPLATES, applyTemplate, SAMPLE_LINES } from './templates.js';
@@ -9,6 +9,12 @@ import { Renderer, FILTERS, TRANSITIONS } from './render.js';
 import { LYRIC_FX, FONTS } from './lyricfx.js';
 import { BACKGROUNDS } from './backgrounds.js';
 import { parseLyrics, toLrc, toSrt } from './lyrics.js';
+
+// Taps arrive after the sound is heard (reaction time, plus Bluetooth delay). Each tap in tap-sync is moved this
+// much earlier. Stored per device because headphones differ.
+const TAP_KEY = 'lyrics-tap-latency-ms';
+export function tapLatencyMs() { try { const v = parseInt(localStorage.getItem(TAP_KEY), 10); return Number.isFinite(v) ? v : 150; } catch { return 150; } }
+function setTapLatencyMs(v) { try { localStorage.setItem(TAP_KEY, String(v)); } catch { /* private mode */ } }
 
 export const TABS = [['media', 'Media', 'film'], ['templates', 'Templates', 'sparkle'], ['lyrics', 'Lyrics', 'text'], ['style', 'Style', 'palette'], ['edit', 'Edit', 'sliders']];
 const SRC = 'panel';
@@ -166,7 +172,7 @@ export class Panels {
   tapSync() {
     const s = this.sync, p = store.project; if (!s) return;
     const l = p.lyrics.find(x => x.id === s.ids[s.i]); if (!l) return;
-    const t = Math.round(this.player.time * 1000);
+    const t = Math.max(0, Math.round(this.player.time * 1000) - tapLatencyMs());   // compensate reaction time
     l.startMs = t; l.endMs = null;                      // end follows the next line (or the hold limit)
     if (s.i === 0) { p.vocalStartMs = t; p.vocalStartSource = 'manual'; if (p.detection) p.detection.decision = 'replaced'; }
     s.i++;
@@ -191,6 +197,11 @@ export class Panels {
   previewAt(ms, lead = 3) {
     this.player.seek(Math.max(0, ms / 1000 - lead)); this.player.play();
     clearTimeout(this.pv); this.pv = setTimeout(() => this.player.pause(), (lead + 4) * 1000);
+  }
+  shiftAll(deltaMs) {
+    const p = store.project, n = shiftSynced(p.lyrics, deltaMs);
+    if (Number.isInteger(p.vocalStartMs)) p.vocalStartMs = Math.max(0, p.vocalStartMs + deltaMs);
+    store.commit(); toast(`${n} line${n === 1 ? '' : 's'} moved ${deltaMs < 0 ? 'earlier' : 'later'} by ${Math.abs(deltaMs) / 1000} s`);
   }
   resetTiming() {
     confirmDialog('Reset all timing?', 'Every lyric line and the vocal start become untimed again. The words stay.', 'Reset').then(ok => {
@@ -279,6 +290,10 @@ export class Panels {
         h('div.sync-after', null, at(this.sync.i + 1)?.text || ''),
         h('button.tap-btn', { onpointerdown: e => { e.preventDefault(); this.tapSync(); } }, icon(first ? 'mic' : 'tap', 30),
           h('b', first ? 'SINGER STARTS' : 'TAP'), h('small', `Line ${this.sync.i + 1} of ${this.sync.ids.length} · or press Space`)),
+        h('div.tap-adjust', null, h('span.muted', 'Tap adjust'),
+          ...[[0, '0'], [100, '0.1s'], [150, '0.15s'], [250, '0.25s'], [350, '0.35s']].map(([v, l]) =>
+            h('button.chip' + (tapLatencyMs() === v ? '.on' : ''), { onclick: () => { setTapLatencyMs(v); this.render(); } }, l))),
+        h('p.hint', 'Each tap is moved this much earlier to make up for reaction time. Use 0.25–0.35 s with Bluetooth headphones.'),
         h('button.btn.wide', { onclick: () => this.stopSync() }, 'Done'));
     }
     const { cues } = cuesOf(p), cueOf = new Map(cues.map(c => [c.id, c]));
@@ -321,6 +336,9 @@ export class Panels {
       total ? h('p.hint.sync-count', null, `${synced} of ${total} lines synced`, synced < total ? ' · ≈ = estimated, --:-- = hidden until timed' : '') : null,
       p.lyrics.length ? list : h('div.empty', null, icon('text', 28), h('b', 'No lyrics yet'), h('span', 'Write or paste your lyrics, set when the singer starts, then tap along to sync.')),
       h('button.btn.wide.ghost', { onclick: add }, icon('plus', 16), 'Add line at playhead'),
+      synced ? h('div.shift-all', null, h('span', 'All lyrics feel early or late?'),
+        h('button.chip', { title: 'Show every timed line 0.1 s earlier', onclick: () => this.shiftAll(-100) }, 'Earlier 0.1s'),
+        h('button.chip', { title: 'Show every timed line 0.1 s later', onclick: () => this.shiftAll(100) }, 'Later 0.1s')) : null,
       synced ? h('button.btn.wide.ghost.danger-text', { onclick: () => this.resetTiming() }, 'Reset timing and sync again') : null);
   }
   /** Highlights the line under the playhead (called on every time update). */

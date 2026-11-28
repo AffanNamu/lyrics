@@ -309,3 +309,8 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 .sync-count{margin:2px 0 8px}
 .vocal-card .btn-row{flex-direction:column}
 .vocal-card .det-card .btn-row{flex-direction:row}
+.tap-adjust{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+.tap-adjust .chip{min-height:30px;padding:3px 10px}
+.shift-all{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:12px;font-size:12.5px;color:var(--muted)}
+.shift-all span{flex:1;min-width:140px}
+.shift-all .chip{min-height:30px;padding:3px 10px}

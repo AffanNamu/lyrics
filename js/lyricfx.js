@@ -116,7 +116,7 @@ const FX = {
   } },
 
   boxed: { name: 'Caption box', draw(ctx, k) {
-    const dy = (1 - easeOut(k.lt / 0.32)) * 70 * k.S; ctx.globalAlpha = k.aIn * k.aOut;
+    const dy = (1 - easeOut(k.lt / 0.2)) * 70 * k.S; ctx.globalAlpha = k.aIn * k.aOut;
     const y0 = k.cy - (k.L.rows.length - 1) * k.L.lineH / 2, padX = k.px * .42, bh = k.L.lineH * 0.98;
     ctx.fillStyle = k.st.accent; ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 18 * k.S; ctx.shadowOffsetY = 6 * k.S;
     k.L.rows.forEach((r, i) => { ctx.beginPath(); ctx.roundRect(k.cx - r.w / 2 - padX, y0 + i * k.L.lineH - bh / 2 + dy, r.w + padX * 2, bh, k.px * .22); ctx.fill(); });
@@ -211,7 +211,7 @@ export function drawLyrics(ctx, env, lines, st) {
   const lt = t - line.startMs / 1000, d = Math.max(0.05, (line.endMs - line.startMs) / 1000);
   fx.draw(ctx, {
     L, text, cx: W / 2, cy: st.posY * H, lt, d, p: lt / d, wp: clamp(lt / (d * 0.92), 0, 1),
-    aIn: easeOut(lt / 0.3), aOut: clamp((line.endMs / 1000 - t) / 0.22, 0, 1), S, t, st, px, W, H,
+    aIn: easeOut(lt / 0.15), aOut: clamp((line.endMs / 1000 - t) / 0.22, 0, 1), S, t, st, px, W, H,
   });
   ctx.restore();
 }

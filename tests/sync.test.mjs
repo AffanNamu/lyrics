@@ -52,3 +52,8 @@ test('applyVocalStart times the first lyric and follows later changes', () => {
   sync.applyVocalStart(p, 14000, 'detected');
   assert.equal(p.lyrics[1].startMs, 16000);   // an explicit, different timing is never overwritten
 });
+for (const c of F.shift) test('shift: ' + c.name, () => {
+  const lines = c.lines.map(([text, startMs, endMs], i) => ({ id: 's' + i, text, startMs, endMs }));
+  assert.equal(sync.shiftSynced(lines, c.deltaMs), c.moved);
+  assert.deepEqual(lines.map(l => [l.startMs, l.endMs]), c.expect);
+});

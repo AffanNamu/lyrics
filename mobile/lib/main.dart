@@ -98,6 +98,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
   List<String>? syncIds;
   int syncIndex = 0;
   double? detectProgress;
+  int tapLatency = 150; // ms each tap is moved earlier (reaction time / Bluetooth delay), saved on the phone
   bool _cancelDetect = false;
   Timer? _previewStop;
 
@@ -126,6 +127,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
   // ---- persistence + history --------------------------------------------------------------------------------
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    tapLatency = prefs.getInt('tap_latency_ms') ?? 150;
     try {
       projects = (jsonDecode(prefs.getString('lyrics_projects') ?? '[]') as List).map((e) => Project.fromJson(Map<String, dynamic>.from(e as Map))).toList();
     } catch (_) {
@@ -314,7 +316,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
   void tapSync() {
     final p = current, ids = syncIds;
     if (p == null || ids == null || syncIndex >= ids.length) return;
-    final t = player.position.inMilliseconds;
+    final t = math.max(0, player.position.inMilliseconds - tapLatency); // compensate reaction time
     final l = p.lines.firstWhere((x) => x.id == ids[syncIndex]);
     l.startMs = t;
     l.endMs = null;
@@ -381,6 +383,13 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     } finally {
       if (mounted) setState(() => detectProgress = null);
     }
+  }
+
+  void _shiftAll(int deltaMs) {
+    final p = current!, n = shiftSynced(p.lines, deltaMs);
+    if (p.vocalStartMs != null) p.vocalStartMs = math.max(0, p.vocalStartMs! + deltaMs);
+    commit();
+    _toast('$n line${n == 1 ? '' : 's'} moved ${deltaMs < 0 ? 'earlier' : 'later'} by ${deltaMs.abs() / 1000} s');
   }
 
   void _resetTiming() async {
@@ -552,6 +561,13 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
       ]),
       if (r.total > 0) Text('${r.syncedCount} of ${r.total} lines synced${r.syncedCount < r.total ? ' · ≈ estimated · --:-- hidden until timed' : ''}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
       ..._lineTiles(p, r),
+      if (r.syncedCount > 0)
+        Row(children: [
+          const Expanded(child: Text('All lyrics feel early or late?', style: TextStyle(color: Colors.white60, fontSize: 12))),
+          ActionChip(key: const Key('shiftEarlier'), label: const Text('Earlier 0.1s'), onPressed: () => _shiftAll(-100)),
+          const SizedBox(width: 6),
+          ActionChip(key: const Key('shiftLater'), label: const Text('Later 0.1s'), onPressed: () => _shiftAll(100)),
+        ]),
       if (r.syncedCount > 0) Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _resetTiming, child: const Text('Reset timing and sync again', style: TextStyle(color: Colors.redAccent)))),
       _heading('04', 'EXPORT'),
       FilledButton.icon(
@@ -858,7 +874,20 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
                 Text('Line ${syncIndex + 1} of ${ids.length}', style: const TextStyle(color: Colors.black54)),
               ])),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          const Text('Tap adjust', style: TextStyle(color: Colors.white60)),
+          for (final v in const [0, 100, 150, 250, 350])
+            ChoiceChip(
+                label: Text(v == 0 ? '0' : '${v / 1000}s'),
+                selected: tapLatency == v,
+                onSelected: (_) async {
+                  setState(() => tapLatency = v);
+                  (await SharedPreferences.getInstance()).setInt('tap_latency_ms', v);
+                }),
+        ]),
+        const Text('Each tap is moved this much earlier for reaction time. Use 0.25–0.35 s with Bluetooth headphones.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 11)),
+        const SizedBox(height: 8),
         SizedBox(width: double.infinity, child: OutlinedButton(key: const Key('syncDone'), onPressed: _stopSync, child: const Text('Done'))),
       ]),
     );
@@ -1008,7 +1037,7 @@ class LyricPreview extends StatelessWidget {
             final prog = cue == null ? 0.5 : ramp(lt, (cue.endMs - cue.startMs) * 0.92);
             var acc = 0;
             lyric = Opacity(
-                opacity: ramp(lt, 150) * ramp(left, 150),
+                opacity: ramp(lt, 100) * ramp(left, 150),
                 child: Text.rich(TextSpan(children: [
                   for (final w in words)
                     () {
@@ -1024,13 +1053,13 @@ class LyricPreview extends StatelessWidget {
           case 'boxed':
             final dark = (st.accentColor.r * .299 + st.accentColor.g * .587 + st.accentColor.b * .114) > 0.59;
             lyric = Opacity(
-                opacity: ramp(lt, 200) * ramp(left, 150),
+                opacity: ramp(lt, 120) * ramp(left, 150),
                 child: Container(
                     padding: EdgeInsets.symmetric(horizontal: 18 * scale, vertical: 8 * scale),
                     decoration: BoxDecoration(color: st.accentColor, borderRadius: BorderRadius.circular(10)),
                     child: Text(shown, textAlign: TextAlign.center, style: base.copyWith(color: dark ? const Color(0xFF0B0C10) : Colors.white, shadows: const []))));
           default:
-            lyric = Opacity(opacity: ramp(lt, 250) * ramp(left, 200), child: Text(shown, textAlign: TextAlign.center, style: base));
+            lyric = Opacity(opacity: ramp(lt, 120) * ramp(left, 200), child: Text(shown, textAlign: TextAlign.center, style: base));
         }
       }
       return Stack(fit: StackFit.expand, children: [

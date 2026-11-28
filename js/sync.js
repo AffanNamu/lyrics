@@ -77,6 +77,22 @@ export function activeCue(cues, tMs) {
   return tMs < c.endMs ? c : null;
 }
 
+/**
+ * Moves every synced line by deltaMs (negative = earlier). Unsynced lines are untouched; times never go below 0;
+ * an explicit end that would no longer be after its start is dropped (the line then ends with the next one).
+ * Returns the number of lines moved.
+ */
+export function shiftSynced(lines, deltaMs) {
+  let n = 0;
+  for (const l of lines || []) {
+    if (!isSynced(l)) continue;
+    l.startMs = Math.max(0, l.startMs + deltaMs);
+    if (Number.isInteger(l.endMs)) { const e = l.endMs + deltaMs; l.endMs = e > l.startMs ? e : null; }
+    n++;
+  }
+  return n;
+}
+
 /** Applies a vocal start (ms) to the project: stores it and times the first lyric line at it when appropriate. */
 export function applyVocalStart(project, ms, source) {
   const prev = project.vocalStartMs;

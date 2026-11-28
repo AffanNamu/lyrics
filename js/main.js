@@ -72,7 +72,7 @@ async function openProject(id) {
     home.hidden = true; editor.hidden = false; document.body.classList.remove('panel-open');
     store.load(migrateProject(rec.data), media);
     $('#projectName').value = rec.data.name;
-    player.resize(); player.seek(0); player.start();
+    player.resize(); player.seek(0); player.start(); player.warmAudio();
     timeline.fitted = false; timeline.fit();
     panels.tab = media.length ? 'templates' : 'media';
     if (matchMedia('(min-width: 900px)').matches) panels.open(panels.tab); else setRail(null);
@@ -107,6 +107,7 @@ function setPlayIcon(on) { $('#playBtn').replaceChildren(icon(on ? 'pause' : 'pl
 
 function initEditor() {
   player = new Player($('#preview'));
+  globalThis.__lyricsDebug = { player };   // read-only hook used by the browser acceptance tests
   timeline = new Timeline($('#timeline'), player);
   panels = new Panels($('#panel'), player, timeline);
   timeline.onEdit = () => panels.open('edit');
@@ -121,6 +122,7 @@ function initEditor() {
 
   store.on(what => {
     if (!store.project) return;
+    if (what === 'media' || what === 'project') player.warmAudio();
     if (what === 'load') { timeline.render(); return; }
     if (what === 'project' || what === 'live') {
       if (player.time > duration(store.project)) player.seek(duration(store.project));

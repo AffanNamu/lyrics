@@ -110,13 +110,13 @@ void main() {
     await tester.tap(find.byKey(const Key('syncDone')));
     await settle(tester);
 
-    expect(find.text('0:15.2'), findsWidgets);
-    await seekTo(tester, fake, 15000);
+    expect(find.text('0:15.0'), findsWidgets, reason: 'tap at 15.2 s minus 0.15 s reaction adjustment');
+    await seekTo(tester, fake, 14900);
     expect(inPreview('First words'), findsNothing, reason: 'still the intro at 15.0 s');
-    expect(inPreview('Intro — lyrics start at 0:15.2'), findsOneWidget);
-    await seekTo(tester, fake, 15600);
+    expect(inPreview('Intro — lyrics start at 0:15.0'), findsOneWidget);
+    await seekTo(tester, fake, 15400);
     expect(inPreview('First words'), findsOneWidget);
-    await seekTo(tester, fake, 19400);
+    await seekTo(tester, fake, 19300);
     expect(inPreview('Second line'), findsOneWidget);
     await seekTo(tester, fake, 23000);
     expect(inPreview('Third line'), findsOneWidget, reason: 'untimed last line follows at an estimated time');
@@ -128,7 +128,12 @@ void main() {
     expect(find.text('Not set'), findsOneWidget, reason: 'undo restores the state before syncing');
     await tester.tap(find.byTooltip('Redo'));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('0:15.2'), findsWidgets);
+    expect(find.text('0:15.0'), findsWidgets);
+
+    await reveal(tester, find.byKey(const Key('shiftLater')));
+    await tester.tap(find.byKey(const Key('shiftLater')));
+    await settle(tester);
+    expect(find.text('0:15.1'), findsWidgets, reason: 'shift all +0.1 s moves the vocal start and lines');
   });
 
   testWidgets('automatic detection is proposed, accepted, then adjusted', (tester) async {
@@ -190,7 +195,7 @@ void main() {
     await settle(tester);
     expect(svc.renderedAss, isNotNull);
     final starts = RegExp(r'Dialogue: 0,([0-9:.]+),').allMatches(svc.renderedAss!).map((m) => m.group(1)).toList();
-    expect(starts, ['0:00:20.00', '0:00:23.50', '0:00:27.00']);
+    expect(starts, ['0:00:19.85', '0:00:23.35', '0:00:26.85']);
     expect(find.textContaining('Export failed'), findsOneWidget);
   });
 
@@ -210,6 +215,6 @@ void main() {
     expect(find.textContaining('3 lines · 1 synced'), findsOneWidget);
     await tester.tap(find.text('Untitled project'));
     await settle(tester);
-    expect((tester.widget(find.byKey(const Key('vocalStart'))) as Text).data, '0:12.3');
+    expect((tester.widget(find.byKey(const Key('vocalStart'))) as Text).data, '0:12.1');
   });
 }
