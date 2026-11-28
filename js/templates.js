@@ -50,12 +50,17 @@ export const TEMPLATES = [
     overlay: { vignette: 0.45, grain: 0.35, letterbox: false, progress: true } },
 ];
 
+TEMPLATES.push({ id: 'letter', name: 'Dear Letter', tag: 'Handwritten',
+  background: { type: 'paper', colors: ['#3b2416', '#e7dfcb', '#b51d32'] },
+  style: { fx: 'ink', font: 'Caveat', weight: 700, size: 88, color: '#29211c', accent: '#29211c', posY: 0.42, upper: false },
+  overlay: { vignette: 0.3, grain: 0.12, letterbox: false, progress: false, titleMode: 'letter' } });
+
 export function applyTemplate(project, id) {
   const t = TEMPLATES.find(x => x.id === id); if (!t) return;
   project.template = id;
   project.background = structuredClone(t.background);
   project.style = structuredClone(t.style);
-  project.overlay = { ...structuredClone(t.overlay), title: project.overlay?.title || '', artist: project.overlay?.artist || '' };
+  project.overlay = { titleMode: '', ...structuredClone(t.overlay), title: project.overlay?.title || (id === 'letter' ? 'dear friend,' : ''), artist: project.overlay?.artist || '' };
 }
 
 export const SAMPLE_LINES = [

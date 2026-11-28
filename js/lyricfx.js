@@ -11,6 +11,7 @@ export const FONTS = {
   'Space Grotesk': { weights: [500, 700], stack: '"Space Grotesk", system-ui, sans-serif' },
   'Playfair Display': { weights: [700], stack: '"Playfair Display", Georgia, serif' },
   Pacifico: { weights: [400], stack: '"Pacifico", cursive' },
+  Caveat: { weights: [600, 700], stack: '"Caveat", "Segoe Print", cursive' },
 };
 export function fontOf(style, px) {
   const f = FONTS[style.font] || FONTS.Poppins;
@@ -169,6 +170,16 @@ const FX = {
     shadow(ctx, k.S, false); ctx.fillStyle = k.st.accent; ctx.fillRect(k.cx - lw / 2, top, lw, Math.max(2, 4 * k.S));
   } },
 
+  ink: { name: 'Handwritten ink', maxW: 0.6, draw(ctx, k) {
+    // The whole line appears faintly, like pencil; each word inks in dark as it is sung.
+    shadow(ctx, k.S, false);
+    eachWord(k.L, k.cx, k.cy, (w, x, y) => {
+      const f = easeOut((k.lt - w.a * k.d * 0.92) / 0.28);
+      ctx.globalAlpha = Math.min(1, k.aIn * 1.4) * k.aOut * (0.24 + 0.76 * f);
+      ctx.fillStyle = k.st.color; ctx.fillText(w.t, x, y + (1 - f) * 2 * k.S);
+    });
+  } },
+
   scroll: { name: 'Scrolling list', list: true },
 };
 export const LYRIC_FX = FX;
@@ -206,7 +217,7 @@ export function drawLyrics(ctx, env, lines, st) {
   if (!line || !line.text.trim()) { ctx.restore(); return; }
   const px = st.size * S * (fx.scale || 1), font = fontOf(st, px), text = (st.upper || fx.upper) ? line.text.toUpperCase() : line.text;
   const tracking = fx.tracking ? Math.round(px * fx.tracking) : 0;
-  const L = fx.own ? null : layoutText(ctx, text, font, W * 0.84, tracking);
+  const L = fx.own ? null : layoutText(ctx, text, font, W * (fx.maxW || 0.84), tracking);
   ctx.font = font; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; if ('letterSpacing' in ctx) ctx.letterSpacing = tracking + 'px';
   const lt = t - line.startMs / 1000, d = Math.max(0.05, (line.endMs - line.startMs) / 1000);
   fx.draw(ctx, {

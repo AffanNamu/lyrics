@@ -23,7 +23,7 @@ void main() {
     test('ASS dialogue windows equal the preview cues ($fx)', () {
       final p = longIntro()..style.fx = fx;
       final ass = buildAss(p);
-      final d = RegExp(r'^Dialogue: 0,([^,]+),([^,]+),', multiLine: true).allMatches(ass).map((m) => [parseAss(m.group(1)!), parseAss(m.group(2)!)]).toList();
+      final d = RegExp(r'^Dialogue: 1,([^,]+),([^,]+),Lyric', multiLine: true).allMatches(ass).map((m) => [parseAss(m.group(1)!), parseAss(m.group(2)!)]).toList();
       expect(d, p.resolve().cues.map((c) => [c.startMs, c.endMs]).toList());
       expect(d.first.first, 43000, reason: 'nothing may appear during the 43 s intro');
       expect(d.last.last, 78000, reason: 'final line held 8 s');
@@ -32,7 +32,7 @@ void main() {
   test('lines that cannot be placed are left out and counted', () {
     final p = Project('p', 'x', durationMs: 60000, audioPath: '/a.mp3', lines: [LyricLine(id: 'a', text: 'Untimed'), LyricLine(id: 'b', text: 'Timed', startMs: 20000)]);
     expect(hiddenLineCount(p), 1);
-    expect(RegExp('Dialogue').allMatches(buildAss(p)).length, 1);
+    expect(RegExp(r'Dialogue: 1,.*,Lyric,').allMatches(buildAss(p)).length, 1);
   });
   test('ASS escapes override braces and uses the bundled font name', () {
     final p = longIntro()..style.font = 'Inter';
@@ -52,5 +52,21 @@ void main() {
     expect(a.sublist(0, 7), ['-y', '-loop', '1', '-framerate', '30', '-i', '/img/bg.jpg']);
     expect(a[a.indexOf('-filter_complex') + 1], contains("ass=filename='/r/c.ass':fontsdir='/r/fonts'"));
     expect(a.last, '/o.mp4');
+  });
+  test('Letter template: ink sweep, heading on the paper, falling petals, still background', () {
+    final p = longIntro()
+      ..theme = 'letter'
+      ..style.fx = 'ink'
+      ..style.font = 'Caveat'
+      ..style.header = 'dear dunya,';
+    final ass = buildAss(p);
+    expect(ass, contains('Style: Lyric,Caveat,'));
+    expect(ass, contains(r'\kf'));
+    expect(ass, contains('dear dunya,'));
+    expect(RegExp(r'\\move\(').allMatches(ass).length, greaterThan(9), reason: 'petals keep falling through the song');
+    final a = ffmpegArgs(letterBg: '/r/letter_bg.png', p: p, assPath: '/r/c.ass', fontsDir: '/r/fonts', output: '/o.mp4', durationMs: 120000, bgHex: '0x000000', accentHex: '0xffffff');
+    final graph = a[a.indexOf('-filter_complex') + 1];
+    expect(a, contains('/r/letter_bg.png'));
+    expect(graph, isNot(contains('sin(t')), reason: 'the paper must not drift away from the text');
   });
 }

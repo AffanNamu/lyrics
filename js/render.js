@@ -1,7 +1,7 @@
 // Compositor: draws one frame of a project at time t. Used identically by the live preview and the exporter.
 import { clamp, easeInOut, rnd } from './util.js';
 import { clipDur, layout, duration, cuesOf } from './store.js';
-import { drawBackground } from './backgrounds.js';
+import { drawBackground, paperRect } from './backgrounds.js';
 import { drawLyrics, fontOf } from './lyricfx.js';
 
 export const FILTERS = {
@@ -122,7 +122,13 @@ export class Renderer {
     }
 
     ctx.save();
-    if (ov.title || ov.artist) {
+    if (ov.titleMode === 'letter' && (ov.title || ov.artist)) {
+      // Handwritten heading on the paper, e.g. "dear dunya,"
+      const P = paperRect(W, H), st = project.style, px = P.w * 0.085;
+      ctx.globalAlpha = clamp(t / 0.8, 0, 1); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.font = fontOf({ ...st, weight: 600 }, px); ctx.fillStyle = st.color;
+      ctx.fillText(ov.title || ov.artist, P.x + P.w * 0.15, P.y + P.h * 0.15);
+    } else if (ov.title || ov.artist) {
       const a = clamp(t / 0.8, 0, 1), y = H * (ov.letterbox ? 0.135 : 0.075), st = project.style;
       ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 10 * S;

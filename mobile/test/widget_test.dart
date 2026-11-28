@@ -194,7 +194,7 @@ void main() {
     await tester.tap(find.byKey(const Key('render')));
     await settle(tester);
     expect(svc.renderedAss, isNotNull);
-    final starts = RegExp(r'Dialogue: 0,([0-9:.]+),').allMatches(svc.renderedAss!).map((m) => m.group(1)).toList();
+    final starts = RegExp(r'Dialogue: 1,([0-9:.]+),[^,]+,Lyric').allMatches(svc.renderedAss!).map((m) => m.group(1)).toList();
     expect(starts, ['0:00:19.85', '0:00:23.35', '0:00:26.85']);
     expect(find.textContaining('Export failed'), findsOneWidget);
   });

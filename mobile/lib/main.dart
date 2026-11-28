@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'export_ass.dart' show hiddenLineCount;
+import 'letter_scene.dart';
 import 'lyrics_format.dart';
 import 'playback.dart';
 import 'project.dart';
@@ -60,6 +61,7 @@ const themes = [
   ThemePreset('ocean', 'Deep Ocean', 'Blue flowing light', [Color(0xFF031B2B), Color(0xFF07506A), Color(0xFF07121E)], Color(0xFF70E4E8), 'ocean'),
   ThemePreset('velvet', 'Velvet Night', 'Elegant purple atmosphere', [Color(0xFF160D2B), Color(0xFF512C69), Color(0xFF0A0A18)], Color(0xFFE6B7FF), 'velvet'),
   ThemePreset('minimal', 'Minimal Light', 'Clean editorial look', [Color(0xFF101820), Color(0xFF263746), Color(0xFF101820)], Colors.white, 'minimal'),
+  ThemePreset('letter', 'Dear Letter', 'Handwritten words on paper, rose petals', [woodColor, paperColor, Color(0xFF1A0E08)], petalColor, 'letter'),
 ];
 
 const swatches = [0xFFFFFFFF, 0xFFC8F36B, 0xFFFFE14D, 0xFFFF6FAE, 0xFF70E4E8, 0xFFE6B7FF, 0xFFFFC36A, 0xFF0B0C10];
@@ -946,6 +948,17 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
         const SizedBox(height: 8),
         const Text('Highlight colour', style: TextStyle(color: Colors.white60)),
         _swatchRow(p.style.accent, (c) => p.style.accent = c),
+        if (p.theme == 'letter')
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: TextFormField(
+                  key: const Key('letterHeading'),
+                  initialValue: p.style.header,
+                  decoration: const InputDecoration(labelText: 'Letter heading', hintText: 'e.g. dear dunya,'),
+                  onChanged: (v) {
+                    p.style.header = v;
+                    commit();
+                  })),
         _heading('C', 'BACKGROUND'),
         Row(children: [
           Expanded(child: OutlinedButton.icon(key: const Key('pickBg'), onPressed: _pickBackground, icon: const Icon(Icons.image_outlined), label: Text(p.backgroundImage == null ? 'Use a photo' : 'Change photo'))),
@@ -970,7 +983,20 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
       ...themes.map((t) => GestureDetector(
           onTap: () async {
             if (current == null) await _new();
-            current!.theme = t.id;
+            final p = current!;
+            p.theme = t.id;
+            if (t.id == 'letter') {
+              // The Letter look is a full template: handwriting that inks in word by word, on the paper.
+              p.style
+                ..fx = 'ink'
+                ..font = 'Caveat'
+                ..color = inkColor
+                ..accent = inkColor
+                ..size = 88
+                ..posY = 0.42
+                ..upper = false;
+              if (p.style.header.isEmpty) p.style.header = 'dear friend,';
+            }
             commit();
           },
           child: Container(
@@ -1031,6 +1057,23 @@ class LyricPreview extends StatelessWidget {
         double ramp(num v, num d) => (v / d).clamp(0.0, 1.0).toDouble();
         final base = TextStyle(fontFamily: fonts[st.font]!.$1, fontSize: st.size * scale, height: 1.15, fontWeight: FontWeight.w700, color: st.textColor, shadows: const [Shadow(color: Colors.black54, blurRadius: 12)]);
         switch (st.fx) {
+          case 'ink':
+            // Faint pencil line; each word inks in as it is sung (same timing as the export's karaoke sweep).
+            final words = shown.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+            final total = words.fold<int>(0, (s, w) => s + w.length + 1);
+            final d = cue == null ? 1 : (cue.endMs - cue.startMs) * 0.92;
+            var acc = 0;
+            lyric = Opacity(
+                opacity: ramp(lt, 150) * ramp(left, 200),
+                child: Text.rich(TextSpan(children: [
+                  for (final w in words)
+                    () {
+                      final at = acc / total * d;
+                      acc += w.length + 1;
+                      final f = cue == null ? (at < d * 0.3 ? 1.0 : 0.0) : ramp(lt - at, 280);
+                      return TextSpan(text: '$w ', style: base.copyWith(shadows: const [], color: st.textColor.withValues(alpha: 0.24 + 0.76 * f)));
+                    }(),
+                ]), textAlign: TextAlign.center));
           case 'karaoke':
             final words = shown.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
             final total = words.fold<int>(0, (s, w) => s + w.length + 1);
@@ -1067,7 +1110,19 @@ class LyricPreview extends StatelessWidget {
           Stack(fit: StackFit.expand, children: [Image.file(File(img), fit: BoxFit.cover), ColoredBox(color: Colors.black.withValues(alpha: p.backgroundDim))])
         else
           ThemeMotion(theme: theme),
-        if (lyric != null) Align(alignment: Alignment(0, st.posY * 2 - 1), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: lyric)),
+        if (p.theme == 'letter' && img == null && st.header.trim().isNotEmpty)
+          Builder(builder: (_) {
+            final paper = paperRect(Size(box.maxWidth, box.maxHeight));
+            return Positioned(
+                left: paper.left + paper.width * 0.15,
+                top: paper.top + paper.height * 0.15 - paper.width * 0.085,
+                child: Text(st.header, style: TextStyle(fontFamily: 'Caveat', fontWeight: FontWeight.w700, fontSize: paper.width * 0.085, color: st.textColor)));
+          }),
+        if (lyric != null)
+          Align(
+              alignment: Alignment(0, st.posY * 2 - 1),
+              child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: st.fx == 'ink' ? box.maxWidth * 0.22 : 20), child: lyric)),
         Positioned(left: 12, top: 12, child: Text(tMs == null ? 'STYLE PREVIEW' : 'LIVE PREVIEW', style: const TextStyle(fontSize: 9, letterSpacing: 2))),
         if (tMs != null && cue == null && p.lines.any((l) => l.hasText))
           Positioned(
@@ -1096,7 +1151,18 @@ class _ThemeMotionState extends State<ThemeMotion> with SingleTickerProviderStat
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(animation: controller, builder: (context, _) => CustomPaint(painter: _ThemePainter(widget.theme, controller.value)));
+  Widget build(BuildContext context) => AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) => CustomPaint(painter: widget.theme.motion == 'letter' ? _LetterPainter(controller.value * 48) : _ThemePainter(widget.theme, controller.value)));
+}
+
+class _LetterPainter extends CustomPainter {
+  _LetterPainter(this.t);
+  final double t;
+  @override
+  void paint(Canvas canvas, Size size) => paintLetterScene(canvas, size, t: t);
+  @override
+  bool shouldRepaint(covariant _LetterPainter old) => old.t != t;
 }
 
 class _ThemePainter extends CustomPainter {

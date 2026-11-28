@@ -373,7 +373,7 @@ export class Panels {
         range('Film grain', ov.grain, 0, 1, 0.05, v => ov.grain = v, v => Math.round(v * 100) + '%'),
         toggle('Cinema bars', ov.letterbox, v => ov.letterbox = v),
         toggle('Progress bar', ov.progress, v => ov.progress = v),
-        text('Song title', ov.title || '', v => ov.title = v, 'Shown at the top'),
+        text(ov.titleMode === 'letter' ? 'Letter heading' : 'Song title', ov.title || '', v => ov.title = v, ov.titleMode === 'letter' ? 'e.g. dear dunya,' : 'Shown at the top'),
         text('Artist', ov.artist || '', v => ov.artist = v, 'Optional')),
       section('Canvas', chips(Object.entries(ASPECTS).map(([k, v]) => [k, `${k} ${v[2]}`]), p.aspect, v => { p.aspect = v; [p.width, p.height] = ASPECTS[v]; }, '.grid2')));
   }

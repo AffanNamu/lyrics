@@ -12,20 +12,24 @@ const fonts = <String, (String, String, bool)>{
   'Space Grotesk': ('Space Grotesk', 'Space Grotesk Light', true),
   'Playfair Display': ('Playfair Display', 'Playfair Display', true),
   'Pacifico': ('Pacifico', 'Pacifico', false),
+  'Caveat': ('Caveat', 'Caveat', true),
 };
 
 /// Lyric animations available on Android. Each has a matching ASS effect in export_ass.dart.
-const lyricEffects = <String, String>{'fade': 'Clean fade', 'karaoke': 'Karaoke fill', 'pop': 'Pop bounce', 'boxed': 'Caption box'};
+const lyricEffects = <String, String>{'fade': 'Clean fade', 'karaoke': 'Karaoke fill', 'pop': 'Pop bounce', 'boxed': 'Caption box', 'ink': 'Handwritten ink'};
 
 class LyricStyle {
-  LyricStyle({this.fx = 'fade', this.font = 'Poppins', this.size = 72, this.color = 0xFFFFFFFF, this.accent = 0xFFC8F36B, this.posY = 0.5, this.upper = false});
+  LyricStyle({this.fx = 'fade', this.font = 'Poppins', this.size = 72, this.color = 0xFFFFFFFF, this.accent = 0xFFC8F36B, this.posY = 0.5, this.upper = false, this.header = ''});
   String fx, font;
+
+  /// Handwritten heading on the Letter template (e.g. "dear dunya,").
+  String header;
   double size, posY;
   int color, accent;
   bool upper;
   Color get textColor => Color(color);
   Color get accentColor => Color(accent);
-  Map<String, dynamic> toJson() => {'fx': fx, 'font': font, 'size': size, 'color': color, 'accent': accent, 'posY': posY, 'upper': upper};
+  Map<String, dynamic> toJson() => {'fx': fx, 'font': font, 'size': size, 'color': color, 'accent': accent, 'posY': posY, 'upper': upper, 'header': header};
   factory LyricStyle.fromJson(Map<String, dynamic>? j) => j == null
       ? LyricStyle()
       : LyricStyle(
@@ -36,6 +40,7 @@ class LyricStyle {
           accent: (j['accent'] as num?)?.toInt() ?? 0xFFC8F36B,
           posY: (j['posY'] as num?)?.toDouble() ?? 0.5,
           upper: j['upper'] == true,
+          header: (j['header'] ?? '').toString(),
         );
 }
 

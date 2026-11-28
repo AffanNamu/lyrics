@@ -11,10 +11,10 @@ video and pick an animated template. No login, no server, no upload, no internet
   push, zoom, wipe). Photos get an optional slow-zoom motion.
 - **Lyrics** — write or paste lyrics, or import `.lrc` / `.srt`. *Tap to sync* times each line while the
   song plays. Edit text and timing in the list or drag lyric blocks on the timeline. Export `.lrc` / `.srt`.
-- **Animated templates** — 12 looks (Aurora Karaoke, Neon Nights, Midnight Scroll, Pop Punch, Kinetic
+- **Animated templates** — 13 looks (Dear Letter — handwritten words inking in on paper with rose petals, Aurora Karaoke, Neon Nights, Midnight Scroll, Pop Punch, Kinetic
   Type, Typewriter Noir, Cinematic, Caption Box, Word Highlight, Glitch EQ, Ocean Wave, Vinyl Session).
   Each sets an animated background, a lyric animation, fonts and finishing touches; everything can be
-  adjusted in the Style tab (12 lyric animations, 9 animated backgrounds, 7 bundled fonts).
+  adjusted in the Style tab (13 lyric animations, 10 animated backgrounds, 8 bundled fonts).
 - **Formats** — 9:16, 16:9, 1:1 and 4:5.
 - **Export** — rendered on-device with WebCodecs at 480p/720p/1080p, 24/30/60 fps, to MP4 (H.264) or
   WebM (VP9), depending on what the device can encode.
@@ -25,6 +25,9 @@ video and pick an animated template. No login, no server, no upload, no internet
 
 - **Lyrics never appear during an instrumental intro by accident.** Pasted lyrics stay *untimed* until you set
   when the singer starts or sync the lines; untimed lines are hidden, never spread over the song from 0:00.
+- **Tap timing:** taps are moved 0.15 s earlier for reaction time (adjustable 0–0.35 s for Bluetooth headphones);
+  *Shift all lyrics* moves every timed line earlier/later by 0.1 s. The browser preview plays the same decoded audio
+  as the export, and its clock follows what is actually heard.
 - **Manual:** *Tap when singer starts* plays from the beginning; your first tap is the vocal start and the first
   lyric, every further tap times the next line. Nudge the start by ±0.1 s / ±0.5 s, preview it, reset and redo.
 - **Automatic:** *Detect* analyses the song on this device (YAMNet voice classes, see `docs/VOCAL_DETECTION.md`)

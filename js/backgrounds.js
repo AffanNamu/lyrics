@@ -170,3 +170,75 @@ export function drawBackground(ctx, env, bg) {
   const c = bg?.colors?.length >= 3 ? bg.colors : ['#7c5cff', '#22d3ee', '#f472b6'];
   ctx.save(); b.draw(ctx, env, c); ctx.restore();
 }
+
+// ---- "Letter" scene: a lined sheet of paper on a wooden table with falling rose petals and drifting dust ----------
+/** Paper sheet geometry, shared by the background, the handwritten heading and the ink lyrics. */
+export function paperRect(W, H) {
+  const w = Math.min(W * 0.78, H * 0.56 * 0.78), h = w / 0.78;
+  const cy = Math.max(H * 0.40, h / 2 + H * 0.04);
+  return { x: (W - w) / 2, y: cy - h / 2, w, h, cx: W / 2, cy };
+}
+const sceneCache = new Map();
+function letterScene(W, H, c) {
+  const key = W + 'x' + H + c.join();
+  let cv = sceneCache.get(key); if (cv) return cv;
+  cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'), S = Math.min(W, H) / 1080, wood = c[0], paper = c[1];
+  // wooden planks
+  g.fillStyle = mix(wood, '#000000', 0.25); g.fillRect(0, 0, W, H);
+  const plank = Math.max(60, H / 10);
+  for (let y = 0, i = 0; y < H; y += plank, i++) {
+    const tone = mix(wood, i % 2 ? '#1a0e08' : '#5a3a26', 0.18 + 0.12 * rnd(i));
+    const pg = g.createLinearGradient(0, y, 0, y + plank); pg.addColorStop(0, mix(tone, '#ffffff', 0.04)); pg.addColorStop(1, mix(tone, '#000000', 0.18));
+    g.fillStyle = pg; g.fillRect(0, y, W, plank);
+    g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 3 * S; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    for (let k = 0; k < 22; k++) {                               // grain streaks
+      const yy = y + plank * rnd(i * 31 + k), a = 0.04 + 0.06 * rnd(i * 7 + k);
+      g.strokeStyle = rnd(k + i) > 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,220,180,${a * 0.6})`; g.lineWidth = (0.8 + 2 * rnd(k * 3 + i)) * S;
+      g.beginPath(); g.moveTo(0, yy);
+      for (let x = 0; x <= W; x += W / 12) g.lineTo(x, yy + Math.sin(x / W * 6 + k + i) * plank * 0.05);
+      g.stroke();
+    }
+  }
+  const v = g.createRadialGradient(W / 2, H * 0.42, Math.min(W, H) * 0.2, W / 2, H * 0.45, Math.hypot(W, H) * 0.6);
+  v.addColorStop(0, 'rgba(255,190,120,.10)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = v; g.fillRect(0, 0, W, H);
+  // paper
+  const P = paperRect(W, H);
+  g.save(); g.translate(P.cx, P.cy); g.rotate(-0.006); g.translate(-P.cx, -P.cy);
+  g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 40 * S; g.shadowOffsetY = 16 * S;
+  const pp = g.createLinearGradient(P.x, P.y, P.x + P.w, P.y + P.h);
+  pp.addColorStop(0, mix(paper, '#ffffff', 0.25)); pp.addColorStop(0.55, paper); pp.addColorStop(1, mix(paper, '#8a7d62', 0.25));
+  g.fillStyle = pp; g.fillRect(P.x, P.y, P.w, P.h); g.shadowColor = 'transparent';
+  const ev = g.createRadialGradient(P.cx, P.cy, P.w * 0.2, P.cx, P.cy, P.h * 0.75);
+  ev.addColorStop(0, 'rgba(255,255,255,0)'); ev.addColorStop(1, 'rgba(110,90,55,.35)'); g.fillStyle = ev; g.fillRect(P.x, P.y, P.w, P.h);
+  g.strokeStyle = 'rgba(120,130,150,.22)'; g.lineWidth = 2 * S; const gap = P.h / 13;
+  for (let y = P.y + gap * 2; y < P.y + P.h - gap * 0.5; y += gap) { g.beginPath(); g.moveTo(P.x + P.w * 0.03, y); g.lineTo(P.x + P.w * 0.97, y); g.stroke(); }
+  g.strokeStyle = 'rgba(190,80,80,.28)'; g.beginPath(); g.moveTo(P.x + P.w * 0.11, P.y); g.lineTo(P.x + P.w * 0.11, P.y + P.h); g.stroke();
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(90,70,40,${0.03 * rnd(i + 0.2)})`; g.fillRect(P.x + P.w * rnd(i), P.y + P.h * rnd(i + 0.5), 2 * S, 2 * S); }
+  g.restore();
+  if (sceneCache.size > 6) sceneCache.clear();
+  sceneCache.set(key, cv); return cv;
+}
+function petal(ctx, x, y, r, rot, color) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  const g = ctx.createRadialGradient(-r * 0.3, -r * 0.2, r * 0.1, 0, 0, r * 1.2);
+  g.addColorStop(0, mix(color, '#ff9aa8', 0.35)); g.addColorStop(0.7, color); g.addColorStop(1, mix(color, '#2a0006', 0.5));
+  ctx.fillStyle = g; ctx.beginPath();
+  ctx.moveTo(0, -r); ctx.bezierCurveTo(r * 0.95, -r * 0.7, r * 0.8, r * 0.75, 0, r * 0.9); ctx.bezierCurveTo(-r * 0.8, r * 0.75, -r * 0.95, -r * 0.7, 0, -r);
+  ctx.fill(); ctx.restore();
+}
+BACKGROUNDS.paper = {
+  name: 'Letter', draw(ctx, { W, H, t, S }, c) {
+    ctx.drawImage(letterScene(W, H, c), 0, 0);
+    for (let i = 0; i < 70; i++) {                               // dust motes in the light
+      const sp = 0.004 + 0.01 * rnd(i + 0.1), y = H * (1.05 - ((rnd(i) + t * sp) % 1) * 1.1), x = W * rnd(i + 0.7) + Math.sin(t * 0.3 + i) * 12 * S;
+      ctx.fillStyle = `rgba(255,248,230,${(0.25 + 0.5 * rnd(i + 0.3)) * (0.5 + 0.5 * Math.sin(t * 1.7 + i * 2))})`;
+      ctx.beginPath(); ctx.arc(x, y, (1 + 2.2 * rnd(i + 0.9)) * S, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = 0; i < 9; i++) {                                // rose petals drifting down
+      const dur = 16 + 8 * rnd(i + 0.4), ph = ((t + dur * rnd(i)) % dur) / dur, y = -H * 0.08 + ph * H * 1.16;
+      const x = W * (0.04 + 0.92 * rnd(i + 0.8)) + Math.sin(t * 0.6 + i * 1.7) * 40 * S;
+      petal(ctx, x, y, (30 + 18 * rnd(i + 0.6)) * S, t * (0.4 + 0.5 * rnd(i)) + i, c[2]);
+    }
+  },
+};

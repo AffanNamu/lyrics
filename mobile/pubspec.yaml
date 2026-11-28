@@ -44,6 +44,10 @@ flutter:
       fonts:
         - asset: assets/fonts/playfair-display-latin-700-normal.ttf
           weight: 700
+    - family: Caveat
+      fonts:
+        - asset: assets/fonts/caveat-latin-700-normal.ttf
+          weight: 700
     - family: Pacifico
       fonts:
         - asset: assets/fonts/pacifico-latin-400-normal.ttf

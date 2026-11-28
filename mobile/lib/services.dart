@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'export_ass.dart';
+import 'letter_scene.dart';
 import 'project.dart';
 import 'vocal_detector.dart';
 
@@ -68,7 +69,7 @@ class DeviceServices implements StudioServices {
 
   static const _fontFiles = [
     'poppins-latin-800-normal.ttf', 'inter-latin-600-normal.ttf', 'anton-latin-400-normal.ttf', 'bebas-neue-latin-400-normal.ttf', //
-    'space-grotesk-latin-700-normal.ttf', 'playfair-display-latin-700-normal.ttf', 'pacifico-latin-400-normal.ttf',
+    'space-grotesk-latin-700-normal.ttf', 'playfair-display-latin-700-normal.ttf', 'pacifico-latin-400-normal.ttf', 'caveat-latin-700-normal.ttf',
   ];
 
   @override
@@ -83,9 +84,14 @@ class DeviceServices implements StudioServices {
     final assFile = File('${work.path}/captions.ass');
     await assFile.writeAsString(buildAss(p));
     final output = '${exports.path}/${p.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
+    String? letterBg;
+    if (letterScene(p)) {
+      letterBg = '${work.path}/letter_bg.png';
+      await File(letterBg).writeAsBytes(await letterBackgroundPng(1080, 1920));
+    }
     onStatus?.call('Rendering 1080 × 1920 MP4 on this phone…');
     final session = await FFmpegKit.executeWithArguments(
-        ffmpegArgs(p: p, assPath: assFile.path, fontsDir: fontsDir.path, output: output, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex));
+        ffmpegArgs(letterBg: letterBg, p: p, assPath: assFile.path, fontsDir: fontsDir.path, output: output, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex));
     if (!ReturnCode.isSuccess(await session.getReturnCode()) || !File(output).existsSync()) {
       final log = await session.getOutput() ?? '';
       throw Exception('Video encoding failed. ${log.length > 600 ? log.substring(log.length - 600) : log}');
