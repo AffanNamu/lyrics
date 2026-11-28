@@ -242,3 +242,84 @@ BACKGROUNDS.paper = {
     }
   },
 };
+
+// ---- Nature templates (same looks and slideshow timing as the Android app, mobile/lib/nature.dart) ---------------
+export const NATURE = {
+  leaves: { name: 'Green Leaves', sky: ['#0f3d22', '#2e7d32', '#0a2614'], particle: 'leaf' },
+  blossom: { name: 'Cherry Blossom', sky: ['#fce4ec', '#f2a7c3', '#8e5a7e'], particle: 'blossom' },
+  fireflies: { name: 'Forest Fireflies', sky: ['#07170f', '#14402a', '#020805'], particle: 'firefly' },
+  fields: { name: 'Golden Fields', sky: ['#ffd08a', '#e08a3c', '#5b3a1a'], particle: 'seed' },
+  rain: { name: 'Gentle Rain', sky: ['#22313f', '#3a5269', '#0e161f'], particle: 'rain' },
+};
+const LEAF_COLORS = ['#66bb6a', '#9ccc65', '#2e7d32', '#c5e1a5', '#43a047'], BLOSSOM_COLORS = ['#f8bbd0', '#f48fb1', '#fce4ec'];
+export const slideSegMs = durMs => Math.max(7000, Math.ceil(durMs / 60));
+export const SLIDE_FADE_MS = 1000;
+
+function natureSky(ctx, W, H, n) {
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, n.sky[0]); g.addColorStop(0.55, n.sky[1]); g.addColorStop(1, n.sky[2]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  glow(ctx, W * 0.7, H * 0.18, H * 0.6, n.particle === 'seed' ? '#fff1c1' : n.particle === 'firefly' ? '#96ffb0' : '#ffffff', n.particle === 'seed' ? 0.6 : 0.18);
+  const v = ctx.createRadialGradient(W / 2, H / 2, Math.max(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.75);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.45)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+}
+function leafShape(ctx, r) {
+  ctx.beginPath(); ctx.moveTo(0, -r); ctx.bezierCurveTo(r * 0.62, -r * 0.6, r * 0.62, r * 0.6, 0, r * 1.05); ctx.bezierCurveTo(-r * 0.62, r * 0.6, -r * 0.62, -r * 0.6, 0, -r);
+}
+/** Animated particles of a nature theme (over a sky or a photo slideshow). */
+export function drawNatureParticles(ctx, { W, H, t, S }, type) {
+  const n = NATURE[type]; if (!n) return;
+  ctx.save();
+  if (n.particle === 'leaf' || n.particle === 'blossom') {
+    const leaf = n.particle === 'leaf', count = leaf ? 12 : 18;
+    for (let i = 0; i < count; i++) {
+      const dur = (leaf ? 10 : 12) + 6 * rnd(i + 0.4), ph = ((t + dur * rnd(i)) % dur) / dur;
+      const y = -H * 0.08 + ph * H * 1.16, x = W * rnd(i + 0.8) + Math.sin(t * 0.8 + i * 1.3) * 60 * S;
+      const r = (leaf ? 26 + 16 * rnd(i + 0.6) : 14 + 9 * rnd(i + 0.6)) * S;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(t * (0.6 + 0.6 * rnd(i)) + i); ctx.scale(1, 0.55 + 0.45 * Math.cos(t * 1.4 + i));
+      const col = leaf ? LEAF_COLORS[i % LEAF_COLORS.length] : BLOSSOM_COLORS[i % BLOSSOM_COLORS.length];
+      ctx.globalAlpha = 0.92; ctx.fillStyle = col; leafShape(ctx, r); ctx.fill();
+      if (leaf) { ctx.strokeStyle = mix(col, '#1b5e20', 0.5); ctx.lineWidth = 1.6 * S; ctx.beginPath(); ctx.moveTo(0, -r * 0.8); ctx.lineTo(0, r * 0.9); ctx.stroke(); }
+      ctx.restore();
+    }
+  } else if (n.particle === 'firefly') {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 16; i++) {
+      const x = W * (0.08 + 0.84 * rnd(i)) + Math.sin(t * 0.35 + i * 2.1) * 70 * S, y = H * (0.15 + 0.75 * rnd(i + 0.5)) + Math.cos(t * 0.28 + i) * 90 * S;
+      const a = clamp(0.5 + 0.5 * Math.sin(t * (1.2 + rnd(i)) + i * 3), 0, 1);
+      glow(ctx, x, y, 26 * S, '#dcff8c', 0.35 * a);
+      ctx.fillStyle = `rgba(240,255,190,${a})`; ctx.beginPath(); ctx.arc(x, y, 4.5 * S, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (n.particle === 'seed') {
+    for (let i = 0; i < 22; i++) {
+      const dur = 14 + 8 * rnd(i + 0.4), ph = ((t + dur * rnd(i)) % dur) / dur;
+      const x = W * (rnd(i + 0.8) - 0.1) + ph * W * 0.35, y = H * (1.05 - ph * 1.1) + Math.sin(t + i) * 30 * S;
+      glow(ctx, x, y, (6 + 5 * rnd(i)) * S, '#ffffff', 0.9);
+    }
+  } else if (n.particle === 'rain') {
+    ctx.strokeStyle = 'rgba(227,242,253,.4)'; ctx.lineWidth = 2 * S; ctx.beginPath();
+    for (let i = 0; i < 80; i++) {
+      const sp = 0.9 + 0.5 * rnd(i), ph = ((t / sp + rnd(i)) % 1), x = W * rnd(i + 0.3) - ph * 60 * S, y = -H * 0.05 + ph * H * 1.1;
+      ctx.moveTo(x, y); ctx.lineTo(x - 8 * S, y + 60 * S);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+for (const [id, n] of Object.entries(NATURE)) {
+  BACKGROUNDS[id] = { name: n.name, nature: true, draw(ctx, env) { natureSky(ctx, env.W, env.H, n); drawNatureParticles(ctx, env, id); } };
+}
+
+/** Photo slideshow: slide k shows photo k % n from k*seg with a 1 s crossfade and a slow, alternating pan. */
+export function drawSlideshow(ctx, { W, H, t, dur }, imgs) {
+  const seg = slideSegMs(Math.max(1, dur * 1000)), tm = t * 1000, k = Math.floor(tm / seg), local = tm - k * seg;
+  const draw = (idx, progress, alpha) => {
+    const im = imgs[((idx % imgs.length) + imgs.length) % imgs.length]; if (!im?.img) return;
+    const s = Math.max(W / im.w, H / im.h) * 1.1, dx = ((idx % 2 === 0 ? progress : 1 - progress) * 0.1 - 0.05) * W;
+    ctx.globalAlpha = alpha; ctx.drawImage(im.img, W / 2 - im.w * s / 2 + dx, H / 2 - im.h * s / 2, im.w * s, im.h * s);
+  };
+  ctx.save(); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const fade = k > 0 && local < SLIDE_FADE_MS ? local / SLIDE_FADE_MS : 1;
+  if (fade < 1) draw(k - 1, clamp((local + seg) / (seg + SLIDE_FADE_MS), 0, 1), 1);
+  draw(k, clamp(local / (seg + SLIDE_FADE_MS), 0, 1), fade);
+  ctx.restore();
+}

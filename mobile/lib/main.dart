@@ -9,6 +9,11 @@ import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'export_ass.dart' show hiddenLineCount;
 import 'letter_scene.dart';
+import 'library.dart';
+import 'nature.dart';
+import 'videos_screen.dart';
+import 'shell.dart';
+import 'slideshow.dart';
 import 'lyrics_format.dart';
 import 'playback.dart';
 import 'project.dart';
@@ -44,7 +49,7 @@ class LyricsApp extends StatelessWidget {
             focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: lime)),
           ),
         ),
-        home: StudioHome(playback: playback ?? JustAudioPlayback.new, services: services ?? DeviceServices()),
+        home: AppShell(playback: playback ?? JustAudioPlayback.new, services: services ?? DeviceServices()),
       );
 }
 
@@ -63,6 +68,39 @@ const themes = [
   ThemePreset('minimal', 'Minimal Light', 'Clean editorial look', [Color(0xFF101820), Color(0xFF263746), Color(0xFF101820)], Colors.white, 'minimal'),
   ThemePreset('letter', 'Dear Letter', 'Handwritten words on paper, rose petals', [woodColor, paperColor, Color(0xFF1A0E08)], petalColor, 'letter'),
 ];
+
+/// Every look the user can pick: nature templates first, then the classic animated themes.
+final allThemes = [
+  for (final n in natureThemes) ThemePreset(n.id, n.name, n.description, n.sky, Color(n.style.accent), 'nature'),
+  ...themes,
+];
+
+/// Applies a theme; template themes (Letter, nature) also set the matching lyric style.
+void applyTheme(Project p, String id) {
+  p.theme = id;
+  if (id == 'letter') {
+    p.style
+      ..fx = 'ink'
+      ..font = 'Caveat'
+      ..color = inkColor
+      ..accent = inkColor
+      ..size = 88
+      ..posY = 0.42
+      ..upper = false;
+    if (p.style.header.isEmpty) p.style.header = 'dear friend,';
+  }
+  final n = natureOf(id);
+  if (n != null) {
+    p.style
+      ..fx = n.style.fx
+      ..font = n.style.font
+      ..color = n.style.color
+      ..accent = n.style.accent
+      ..size = n.style.size
+      ..posY = n.style.posY
+      ..upper = false;
+  }
+}
 
 const swatches = [0xFFFFFFFF, 0xFFC8F36B, 0xFFFFE14D, 0xFFFF6FAE, 0xFF70E4E8, 0xFFE6B7FF, 0xFFFFC36A, 0xFF0B0C10];
 
@@ -93,6 +131,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
   Project? current;
   int tab = 0;
   bool loading = true, rendering = false;
+  double? renderProgress;
   String renderStatus = '';
   Timer? saveTimer;
   final undo = <String>[], redo = <String>[];
@@ -109,6 +148,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    AppController.instance.addListener(_handoff);
     _ticker.start();
     _posSub = player.positionStream.listen((d) => clock.value = d.inMilliseconds);
     _load();
@@ -119,6 +159,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     saveTimer?.cancel();
     _previewStop?.cancel();
     _posSub?.cancel();
+    AppController.instance.removeListener(_handoff);
     _ticker.dispose();
     player.dispose();
     titleCtl.dispose();
@@ -182,6 +223,19 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     if (redo.isEmpty) return;
     undo.add(_snapshot);
     _restore(redo.removeLast());
+  }
+
+  /// Home screen asked for a new lyric project (optionally with a template).
+  Future<void> _handoff() async {
+    final req = AppController.instance.pendingLyricTemplate;
+    if (req == null || loading) return;
+    AppController.instance.pendingLyricTemplate = null;
+    await _new();
+    if (req.isNotEmpty) {
+      applyTheme(current!, req);
+      commit();
+    }
+    if (mounted) setState(() => tab = req.isNotEmpty && natureOf(req) != null ? 2 : 1);
   }
 
   // ---- projects ------------------------------------------------------------------------------------------------
@@ -437,24 +491,24 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     try {
       final t = _theme(p);
       String hex(Color c) => '0x${(c.r * 255).round().toRadixString(16).padLeft(2, '0')}${(c.g * 255).round().toRadixString(16).padLeft(2, '0')}${(c.b * 255).round().toRadixString(16).padLeft(2, '0')}';
-      final out = await svc.render(p, durationMs: p.durationMs > 0 ? p.durationMs : (player.duration?.inMilliseconds ?? 0), bgHex: hex(t.colors.first), accentHex: hex(t.colors[1]),
-          onStatus: (s) => mounted ? setState(() => renderStatus = s) : null);
+      final dur = p.durationMs > 0 ? p.durationMs : (player.duration?.inMilliseconds ?? 0);
+      final out = await svc.render(p, durationMs: dur, bgHex: hex(t.colors.first), accentHex: hex(t.colors[1]),
+          onStatus: (s) => mounted ? setState(() => renderStatus = s) : null, onProgress: (f) => mounted ? setState(() => renderProgress = f) : null);
+      // Recorded straight away, even if the user has left this screen: it will be in My Videos.
+      final rec = ExportRecord(id: newId(), path: out, title: p.title, kind: 'lyrics', projectId: p.id, createdAt: DateTime.now(), durationMs: dur);
+      await Library.instance.add(rec);
       if (!mounted) return;
-      setState(() => renderStatus = 'Video ready.');
-      final save = await showDialog<bool>(
-          context: context,
-          builder: (c) => AlertDialog(title: const Text('Your lyric video is ready'), content: const Text('Save a copy where you can find it (for example Downloads or Movies)?'), actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Later')),
-                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save video')),
-              ]));
-      if (save == true) {
-        final where = await svc.saveFile('${p.title}.mp4', await File(out).readAsBytes());
-        if (where != null) _toast('Video saved.');
-      }
+      setState(() => renderStatus = 'Video ready — kept in My Videos.');
+      await showVideoResult(context, rec, svc);
     } catch (e) {
       if (mounted) setState(() => renderStatus = 'Export failed: $e');
     } finally {
-      if (mounted) setState(() => rendering = false);
+      if (mounted) {
+        setState(() {
+          rendering = false;
+          renderProgress = null;
+        });
+      }
     }
   }
 
@@ -463,7 +517,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s), behavior: SnackBarBehavior.floating));
   }
 
-  ThemePreset _theme(Project? p) => themes.firstWhere((e) => e.id == p?.theme, orElse: () => themes.first);
+  ThemePreset _theme(Project? p) => allThemes.firstWhere((e) => e.id == p?.theme, orElse: () => themes.first);
 
   // ---- UI ---------------------------------------------------------------------------------------------------------
   @override
@@ -477,12 +531,23 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
             ],
           ],
         ),
-        body: loading ? const Center(child: CircularProgressIndicator(color: lime)) : SafeArea(child: tab == 0 ? _library() : tab == 1 ? _studio() : _styleTab()),
-        bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
-          NavigationDestination(icon: Icon(Icons.library_music_outlined), label: 'Projects'),
-          NavigationDestination(icon: Icon(Icons.edit_note), label: 'Studio'),
-          NavigationDestination(icon: Icon(Icons.auto_awesome), label: 'Themes'),
-        ]),
+        body: loading
+            ? const Center(child: CircularProgressIndicator(color: lime))
+            : SafeArea(
+                child: Column(children: [
+                Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                    child: SegmentedButton<int>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: 0, icon: Icon(Icons.library_music_outlined, size: 18), label: Text('Projects')),
+                          ButtonSegment(value: 1, icon: Icon(Icons.edit_note, size: 18), label: Text('Studio')),
+                          ButtonSegment(value: 2, icon: Icon(Icons.auto_awesome, size: 18), label: Text('Themes')),
+                        ],
+                        selected: {tab},
+                        onSelectionChanged: (v) => setState(() => tab = v.first))),
+                Expanded(child: tab == 0 ? _library() : tab == 1 ? _studio() : _styleTab()),
+              ])),
       );
 
   Widget _library() => ListView(padding: const EdgeInsets.all(18), children: [
@@ -576,7 +641,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
           key: const Key('render'),
           onPressed: rendering ? null : _render,
           icon: rendering ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black)) : const Icon(Icons.movie_creation),
-          label: Text(rendering ? 'Rendering MP4…' : 'Render and export MP4'),
+          label: Text(rendering ? 'Rendering ${((renderProgress ?? 0) * 100).round()}%…' : 'Render and export MP4'),
           style: FilledButton.styleFrom(backgroundColor: lime, foregroundColor: Colors.black, minimumSize: const Size.fromHeight(56), textStyle: const TextStyle(fontWeight: FontWeight.w900))),
       if (renderStatus.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(renderStatus, style: const TextStyle(color: Colors.white60, fontSize: 11))),
     ]);
@@ -960,6 +1025,43 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
                     commit();
                   })),
         _heading('C', 'BACKGROUND'),
+        if (p.theme != 'letter') ...[
+          Text('Photo slideshow (${p.photos.length}/$maxPhotos)${natureOf(p.theme) != null ? ' — add about 4 photos for this template' : ''}', style: const TextStyle(color: Colors.white60)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (var i = 0; i < p.photos.length; i++)
+              Stack(children: [
+                ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(width: 72, height: 96, child: File(p.photos[i]).existsSync() ? Image.file(File(p.photos[i]), fit: BoxFit.cover) : const ColoredBox(color: Colors.black26))),
+                Positioned(
+                    right: 0,
+                    top: 0,
+                    child: GestureDetector(
+                        onTap: () {
+                          p.photos.removeAt(i);
+                          commit();
+                        },
+                        child: const CircleAvatar(radius: 11, backgroundColor: Colors.black87, child: Icon(Icons.close, size: 14)))),
+              ]),
+            if (p.photos.length < maxPhotos)
+              InkWell(
+                  key: const Key('addPhotos'),
+                  onTap: () async {
+                    final add = await svc.pickManyAndCopy(FileType.image, 'images', max: maxPhotos - p.photos.length);
+                    if (add.isEmpty) return;
+                    p.photos.addAll(add);
+                    commit();
+                  },
+                  child: Container(
+                      width: 72,
+                      height: 96,
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white24)),
+                      child: const Icon(Icons.add_photo_alternate_outlined, color: lime))),
+          ]),
+          if (p.photos.isNotEmpty) const Text('Photos change every few seconds with a soft crossfade and a slow pan.', style: TextStyle(color: Colors.white38, fontSize: 11)),
+          const SizedBox(height: 10),
+        ],
         Row(children: [
           Expanded(child: OutlinedButton.icon(key: const Key('pickBg'), onPressed: _pickBackground, icon: const Icon(Icons.image_outlined), label: Text(p.backgroundImage == null ? 'Use a photo' : 'Change photo'))),
           if (p.backgroundImage != null) ...[
@@ -972,7 +1074,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
                 child: const Text('Remove')),
           ],
         ]),
-        if (p.backgroundImage != null) ...[
+        if (p.backgroundImage != null || p.photos.isNotEmpty) ...[
           Text('Darken photo ${(p.backgroundDim * 100).round()}%', style: const TextStyle(color: Colors.white60)),
           Slider(value: p.backgroundDim, min: 0, max: 0.8, activeColor: lime, onChanged: (v) => setState(() => p.backgroundDim = v), onChangeEnd: (_) => commit()),
         ],
@@ -980,23 +1082,10 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
         const Text('Animated themes', style: TextStyle(color: Colors.white60)),
         const SizedBox(height: 8),
       ],
-      ...themes.map((t) => GestureDetector(
+      ...allThemes.map((t) => GestureDetector(
           onTap: () async {
             if (current == null) await _new();
-            final p = current!;
-            p.theme = t.id;
-            if (t.id == 'letter') {
-              // The Letter look is a full template: handwriting that inks in word by word, on the paper.
-              p.style
-                ..fx = 'ink'
-                ..font = 'Caveat'
-                ..color = inkColor
-                ..accent = inkColor
-                ..size = 88
-                ..posY = 0.42
-                ..upper = false;
-              if (p.style.header.isEmpty) p.style.header = 'dear friend,';
-            }
+            applyTheme(current!, t.id);
             commit();
           },
           child: Container(
@@ -1106,7 +1195,11 @@ class LyricPreview extends StatelessWidget {
         }
       }
       return Stack(fit: StackFit.expand, children: [
-        if (img != null && File(img).existsSync())
+        if (p.photos.isNotEmpty && p.theme != 'letter') ...[
+          SlideshowLayer(photos: p.photos, tMs: tMs, durationMs: p.durationMs),
+          ColoredBox(color: Colors.black.withValues(alpha: p.backgroundDim)),
+          if (theme.motion == 'nature') ThemeMotion(theme: theme, sky: false),
+        ] else if (img != null && File(img).existsSync())
           Stack(fit: StackFit.expand, children: [Image.file(File(img), fit: BoxFit.cover), ColoredBox(color: Colors.black.withValues(alpha: p.backgroundDim))])
         else
           ThemeMotion(theme: theme),
@@ -1136,8 +1229,11 @@ class LyricPreview extends StatelessWidget {
 }
 
 class ThemeMotion extends StatefulWidget {
-  const ThemeMotion({super.key, required this.theme});
+  const ThemeMotion({super.key, required this.theme, this.sky = true});
   final ThemePreset theme;
+
+  /// false: only the animated particles (drawn over a photo slideshow).
+  final bool sky;
   @override
   State<ThemeMotion> createState() => _ThemeMotionState();
 }
@@ -1153,7 +1249,27 @@ class _ThemeMotionState extends State<ThemeMotion> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
       animation: controller,
-      builder: (context, _) => CustomPaint(painter: widget.theme.motion == 'letter' ? _LetterPainter(controller.value * 48) : _ThemePainter(widget.theme, controller.value)));
+      builder: (context, _) => CustomPaint(
+          painter: widget.theme.motion == 'letter'
+              ? _LetterPainter(controller.value * 48)
+              : widget.theme.motion == 'nature'
+                  ? _NaturePainter(natureOf(widget.theme.id)!, controller.value * 48, sky: widget.sky)
+                  : _ThemePainter(widget.theme, controller.value)));
+}
+
+class _NaturePainter extends CustomPainter {
+  _NaturePainter(this.n, this.t, {this.sky = true});
+  final NatureTheme n;
+  final double t;
+  final bool sky;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (sky) paintNatureSky(canvas, size, n);
+    paintNatureParticles(canvas, size, n, t);
+  }
+
+  @override
+  bool shouldRepaint(covariant _NaturePainter old) => old.t != t || old.n.id != n.id;
 }
 
 class _LetterPainter extends CustomPainter {

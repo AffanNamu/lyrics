@@ -3,6 +3,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Size;
 import 'letter_scene.dart';
+import 'nature.dart';
 import 'project.dart';
 import 'sync.dart';
 
@@ -86,10 +87,15 @@ String buildAss(Project p) {
     b.writeln('Dialogue: 1,${assTime(c.startMs)},${assTime(c.endMs)},Lyric,,0,0,0,,$body');
   }
   if (letterScene(p)) _letterLayers(b, p);
+  final nature = natureOf(p.theme);
+  if (nature != null) b.writeAll(natureParticlesAss(nature, p.durationMs > 0 ? p.durationMs : 600000).map((l) => '$l\n'));
   return b.toString();
 }
 
-bool letterScene(Project p) => p.theme == 'letter' && p.backgroundImage == null;
+bool letterScene(Project p) => p.theme == 'letter' && p.backgroundImage == null && p.photos.isEmpty;
+
+/// Nature theme without own photos: a still sky image is rendered on the phone and used as the background.
+bool natureSky(Project p) => natureOf(p.theme) != null && p.backgroundImage == null && p.photos.isEmpty;
 
 /// Heading on the paper and falling rose petals (vector drawings moved by the subtitle renderer).
 void _letterLayers(StringBuffer b, Project p) {
@@ -115,14 +121,22 @@ void _letterLayers(StringBuffer b, Project p) {
 String _fx(String path) => path.replaceAll(r'\', '/').replaceAll(':', r'\:').replaceAll("'", r"\'");
 
 /// FFmpeg arguments (no shell quoting involved) for a 1080x1920 30 fps MP4.
-List<String> ffmpegArgs({String? letterBg, required Project p, required String assPath, required String fontsDir, required String output, required int durationMs, required String bgHex, required String accentHex}) {
+List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, required String assPath, required String fontsDir, required String output, required int durationMs, required String bgHex, required String accentHex}) {
   final secs = (durationMs / 1000).toStringAsFixed(2);
   final subs = "ass=filename='${_fx(assPath)}':fontsdir='${_fx(fontsDir)}'";
   final img = p.backgroundImage ?? letterBg;
   final dim = p.backgroundDim.clamp(0, 0.85).toStringAsFixed(2);
   final inputs = <String>[];
   String video;
-  if (p.backgroundImage == null && letterBg != null) {
+  if (p.photos.isNotEmpty) {
+    // Photo slideshow (crossfades + slow pan), dimmed for legibility, then particles and lyrics.
+    final g = slideshowGraph(p.photos, durationMs);
+    inputs.addAll(g.inputs);
+    video = '${g.filter};[bg]drawbox=x=0:y=0:w=iw:h=ih:color=black@$dim:t=fill,$subs,format=yuv420p[v]';
+  } else if (p.backgroundImage == null && sceneBg != null) {
+    inputs.addAll(['-loop', '1', '-framerate', '30', '-i', sceneBg]);
+    video = "[0:v]scale=1188:2112,crop=1080:1920:x='54+54*sin(t/9)':y='96+60*sin(t/11)',$subs,format=yuv420p[v]";
+  } else if (p.backgroundImage == null && letterBg != null) {
     // Letter scene: a still paper-on-wood image; it must not drift, so the text stays on the paper.
     inputs.addAll(['-loop', '1', '-framerate', '30', '-i', letterBg]);
     video = '[0:v]scale=1080:1920,$subs,format=yuv420p[v]';
@@ -136,9 +150,10 @@ List<String> ffmpegArgs({String? letterBg, required Project p, required String a
     video = "[0:v]drawbox=x='mod(t*78,1080)-220':y='mod(t*34,1920)-180':w=520:h=520:color=$accentHex@0.34:t=fill,"
         "drawbox=x='mod(t*39+500,1080)-160':y='mod(t*23+800,1920)-160':w=320:h=320:color=$bgHex@0.42:t=fill,$subs,format=yuv420p[v]";
   }
+  final audioIndex = p.photos.isNotEmpty ? slideshowGraph(p.photos, durationMs).count : 1;
   return [
     '-y', ...inputs, '-i', p.audioPath!, //
-    '-filter_complex', video, '-map', '[v]', '-map', '1:a:0',
+    '-filter_complex', video, '-map', '[v]', '-map', '$audioIndex:a:0',
     '-t', secs, '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22',
     '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', output,
   ];

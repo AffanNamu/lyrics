@@ -50,6 +50,19 @@ export const TEMPLATES = [
     overlay: { vignette: 0.45, grain: 0.35, letterbox: false, progress: true } },
 ];
 
+// Nature templates: animated scenes that also take up to 6 photos as a crossfading slideshow (Style → Photo slideshow).
+TEMPLATES.unshift(
+  { id: 'nature-leaves', name: 'Green Leaves', tag: 'Nature · add photos', background: { type: 'leaves', colors: ['#0f3d22', '#2e7d32', '#0a2614'] },
+    style: { fx: 'fade', font: 'Poppins', weight: 800, size: 70, color: '#ffffff', accent: '#b9f6ca', posY: 0.74, upper: false }, overlay: { vignette: 0.3, grain: 0, letterbox: false, progress: false } },
+  { id: 'nature-blossom', name: 'Cherry Blossom', tag: 'Nature · add photos', background: { type: 'blossom', colors: ['#fce4ec', '#f2a7c3', '#8e5a7e'] },
+    style: { fx: 'karaoke', font: 'Playfair Display', weight: 700, size: 68, color: '#ffffff', accent: '#ffe0ec', posY: 0.72, upper: false }, overlay: { vignette: 0.25, grain: 0, letterbox: false, progress: false } },
+  { id: 'nature-fireflies', name: 'Forest Fireflies', tag: 'Nature · add photos', background: { type: 'fireflies', colors: ['#07170f', '#14402a', '#020805'] },
+    style: { fx: 'fade', font: 'Inter', weight: 600, size: 66, color: '#fff6c8', accent: '#e8ff8a', posY: 0.5, upper: false }, overlay: { vignette: 0.45, grain: 0.1, letterbox: false, progress: false } },
+  { id: 'nature-fields', name: 'Golden Fields', tag: 'Nature · add photos', background: { type: 'fields', colors: ['#ffd08a', '#e08a3c', '#5b3a1a'] },
+    style: { fx: 'pop', font: 'Space Grotesk', weight: 700, size: 72, color: '#ffffff', accent: '#ffe6b0', posY: 0.7, upper: false }, overlay: { vignette: 0.3, grain: 0, letterbox: false, progress: false } },
+  { id: 'nature-rain', name: 'Gentle Rain', tag: 'Nature · add photos', background: { type: 'rain', colors: ['#22313f', '#3a5269', '#0e161f'] },
+    style: { fx: 'fade', font: 'Inter', weight: 600, size: 64, color: '#ffffff', accent: '#b3e5fc', posY: 0.6, upper: false }, overlay: { vignette: 0.35, grain: 0.1, letterbox: false, progress: false } });
+
 TEMPLATES.push({ id: 'letter', name: 'Dear Letter', tag: 'Handwritten',
   background: { type: 'paper', colors: ['#3b2416', '#e7dfcb', '#b51d32'] },
   style: { fx: 'ink', font: 'Caveat', weight: 700, size: 88, color: '#29211c', accent: '#29211c', posY: 0.42, upper: false },
@@ -58,7 +71,7 @@ TEMPLATES.push({ id: 'letter', name: 'Dear Letter', tag: 'Handwritten',
 export function applyTemplate(project, id) {
   const t = TEMPLATES.find(x => x.id === id); if (!t) return;
   project.template = id;
-  project.background = structuredClone(t.background);
+  project.background = { ...structuredClone(t.background), photos: project.background?.photos || [], photoDim: project.background?.photoDim ?? 0.3 };
   project.style = structuredClone(t.style);
   project.overlay = { titleMode: '', ...structuredClone(t.overlay), title: project.overlay?.title || (id === 'letter' ? 'dear friend,' : ''), artist: project.overlay?.artist || '' };
 }

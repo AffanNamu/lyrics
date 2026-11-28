@@ -1,23 +1,36 @@
-// Platform work (files, decoding, rendering) behind one interface so the studio UI can be tested with fakes.
+// Platform work (files, decoding, rendering, sharing) behind one interface so the UI can be tested with fakes.
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit_config.dart';
+import 'package:ffmpeg_kit_flutter_new/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'editor_model.dart';
 import 'export_ass.dart';
 import 'letter_scene.dart';
+import 'nature.dart';
 import 'project.dart';
 import 'vocal_detector.dart';
 
 abstract class StudioServices {
   Future<String?> pickAndCopy(FileType type, String folder, String baseName);
+  Future<List<String>> pickManyAndCopy(FileType type, String folder, {int max = 20});
   Future<String?> pickTextFile();
   Future<String?> saveFile(String name, Uint8List bytes);
+  Future<String?> saveVideo(String path, String name);
+  Future<void> share(String path, String title);
   Future<DetectionResult> detect(Project p, {void Function(double)? onProgress, bool Function()? cancelled});
-  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus});
+  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress});
+  Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress});
+  Future<({int durationMs, bool hasAudio})> probe(String path);
+  Future<String?> thumbnail(String path, int atMs);
 }
 
 class DeviceServices implements StudioServices {
@@ -27,14 +40,27 @@ class DeviceServices implements StudioServices {
     return d;
   }
 
+  Future<String> _copyIn(String path, String folder, String baseName, String? ext) async {
+    final out = '${(await _dir(folder)).path}/${baseName}_${DateTime.now().microsecondsSinceEpoch}.${ext ?? 'bin'}';
+    await File(path).copy(out);
+    return out;
+  }
+
   @override
   Future<String?> pickAndCopy(FileType type, String folder, String baseName) async {
     final f = await FilePicker.platform.pickFiles(type: type);
     final path = f?.files.single.path;
     if (path == null) return null;
-    final ext = f!.files.single.extension ?? 'bin';
-    final out = '${(await _dir(folder)).path}/${baseName}_${DateTime.now().millisecondsSinceEpoch}.$ext';
-    await File(path).copy(out);
+    return _copyIn(path, folder, baseName, f!.files.single.extension);
+  }
+
+  @override
+  Future<List<String>> pickManyAndCopy(FileType type, String folder, {int max = 20}) async {
+    final f = await FilePicker.platform.pickFiles(type: type, allowMultiple: true);
+    final out = <String>[];
+    for (final file in (f?.files ?? const <PlatformFile>[]).take(max)) {
+      if (file.path != null) out.add(await _copyIn(file.path!, folder, 'm', file.extension));
+    }
     return out;
   }
 
@@ -47,6 +73,14 @@ class DeviceServices implements StudioServices {
 
   @override
   Future<String?> saveFile(String name, Uint8List bytes) => FilePicker.platform.saveFile(fileName: name, bytes: bytes);
+
+  @override
+  Future<String?> saveVideo(String path, String name) async => FilePicker.platform.saveFile(fileName: name, bytes: await File(path).readAsBytes());
+
+  @override
+  Future<void> share(String path, String title) async {
+    await SharePlus.instance.share(ShareParams(files: [XFile(path, mimeType: 'video/mp4')], title: title));
+  }
 
   @override
   Future<DetectionResult> detect(Project p, {void Function(double)? onProgress, bool Function()? cancelled}) async {
@@ -72,8 +106,38 @@ class DeviceServices implements StudioServices {
     'space-grotesk-latin-700-normal.ttf', 'playfair-display-latin-700-normal.ttf', 'pacifico-latin-400-normal.ttf', 'caveat-latin-700-normal.ttf',
   ];
 
+  /// Runs FFmpeg asynchronously, reporting progress (0..1) from its statistics, with the screen kept awake.
+  Future<void> _run(List<String> args, int durationMs, void Function(double)? onProgress) async {
+    final done = Completer<void>();
+    await WakelockPlus.enable().catchError((_) {});
+    try {
+      await FFmpegKit.executeWithArgumentsAsync(args, (session) async {
+        final rc = await session.getReturnCode();
+        if (ReturnCode.isSuccess(rc)) {
+          done.complete();
+        } else {
+          final log = await session.getOutput() ?? '';
+          done.completeError(Exception('Video encoding failed. ${log.length > 600 ? log.substring(log.length - 600) : log}'));
+        }
+      }, null, (stats) {
+        if (durationMs > 0) onProgress?.call((stats.getTime() / durationMs).clamp(0.0, 1.0));
+      });
+      await done.future;
+    } finally {
+      await WakelockPlus.disable().catchError((_) {});
+    }
+  }
+
+  Future<String> _png(String path, void Function(ui.Canvas, ui.Size) paint) async {
+    final rec = ui.PictureRecorder();
+    paint(ui.Canvas(rec), const ui.Size(1188, 2112));
+    final img = await rec.endRecording().toImage(1188, 2112);
+    await File(path).writeAsBytes((await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+    return path;
+  }
+
   @override
-  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus}) async {
+  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress}) async {
     final work = await _dir('render'), exports = await _dir('exports'), fontsDir = await _dir('render/fonts');
     // Bundled fonts are copied out of the APK so libass can load them — no system fonts or downloads needed.
     for (final f in _fontFiles) {
@@ -84,18 +148,41 @@ class DeviceServices implements StudioServices {
     final assFile = File('${work.path}/captions.ass');
     await assFile.writeAsString(buildAss(p));
     final output = '${exports.path}/${p.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
-    String? letterBg;
+    String? letterBg, sceneBg;
     if (letterScene(p)) {
       letterBg = '${work.path}/letter_bg.png';
       await File(letterBg).writeAsBytes(await letterBackgroundPng(1080, 1920));
+    } else if (natureSky(p)) {
+      sceneBg = await _png('${work.path}/nature_bg.png', (c, s) => paintNatureSky(c, s, natureOf(p.theme)!));
     }
     onStatus?.call('Rendering 1080 × 1920 MP4 on this phone…');
-    final session = await FFmpegKit.executeWithArguments(
-        ffmpegArgs(letterBg: letterBg, p: p, assPath: assFile.path, fontsDir: fontsDir.path, output: output, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex));
-    if (!ReturnCode.isSuccess(await session.getReturnCode()) || !File(output).existsSync()) {
-      final log = await session.getOutput() ?? '';
-      throw Exception('Video encoding failed. ${log.length > 600 ? log.substring(log.length - 600) : log}');
-    }
+    await _run(ffmpegArgs(letterBg: letterBg, sceneBg: sceneBg, p: p, assPath: assFile.path, fontsDir: fontsDir.path, output: output, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex),
+        durationMs, onProgress);
+    if (!File(output).existsSync()) throw Exception('The video file was not created.');
     return output;
+  }
+
+  @override
+  Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress}) async {
+    final out = '${(await _dir('exports')).path}/edit_${p.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
+    await _run(editorFfmpegArgs(p, out), p.durationMs, onProgress);
+    if (!File(out).existsSync()) throw Exception('The video file was not created.');
+    return out;
+  }
+
+  @override
+  Future<({int durationMs, bool hasAudio})> probe(String path) async {
+    final info = (await FFprobeKit.getMediaInformation(path)).getMediaInformation();
+    final secs = double.tryParse(info?.getDuration() ?? '') ?? 0;
+    final audio = (info?.getStreams() ?? const []).any((s) => s.getType() == 'audio');
+    return (durationMs: (secs * 1000).round(), hasAudio: audio);
+  }
+
+  @override
+  Future<String?> thumbnail(String path, int atMs) async {
+    final out = '${(await _dir('thumbs')).path}/t_${path.hashCode}_$atMs.jpg';
+    if (File(out).existsSync()) return out;
+    final s = await FFmpegKit.executeWithArguments(['-y', '-ss', (atMs / 1000).toStringAsFixed(2), '-i', path, '-frames:v', '1', '-vf', 'scale=240:-2', out]);
+    return ReturnCode.isSuccess(await s.getReturnCode()) && File(out).existsSync() ? out : null;
   }
 }

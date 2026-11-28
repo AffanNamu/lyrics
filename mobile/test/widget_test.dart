@@ -3,7 +3,11 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lyrics_studio/editor_model.dart';
+import 'package:lyrics_studio/editor_screen.dart';
 import 'package:lyrics_studio/export_ass.dart';
+import 'package:lyrics_studio/library.dart';
+import 'package:lyrics_studio/videos_screen.dart';
 import 'package:lyrics_studio/main.dart';
 import 'package:lyrics_studio/playback.dart';
 import 'package:lyrics_studio/project.dart';
@@ -15,6 +19,9 @@ class FakeServices implements StudioServices {
   DetectionResult next = DetectionResult(vocalStartMs: 43000, confidence: 0.9, level: 'high', candidates: [Candidate(43000, 0.9, 'high'), Candidate(60000, 0.8, 'high')], analyzedMs: 180000);
   Project? rendered;
   String? renderedAss;
+  bool renderFails = true;
+  EditorProject? editorRendered;
+  List<String> nextPicks = ['/fake/editor/clip1.mp4', '/fake/editor/photo1.jpg'];
   @override
   Future<String?> pickAndCopy(FileType type, String folder, String baseName) async => '/fake/$folder/$baseName.mp3';
   @override
@@ -22,16 +29,35 @@ class FakeServices implements StudioServices {
   @override
   Future<String?> saveFile(String name, Uint8List bytes) async => '/fake/out/$name';
   @override
+  Future<List<String>> pickManyAndCopy(FileType type, String folder, {int max = 20}) async => nextPicks.take(max).toList();
+  @override
+  Future<String?> saveVideo(String path, String name) async => '/fake/saved/$name';
+  @override
+  Future<void> share(String path, String title) async {}
+  @override
+  Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress}) async {
+    onProgress?.call(0.5);
+    editorRendered = p;
+    return '/fake/exports/edit.mp4';
+  }
+
+  @override
+  Future<({int durationMs, bool hasAudio})> probe(String path) async => (durationMs: 10000, hasAudio: true);
+  @override
+  Future<String?> thumbnail(String path, int atMs) async => null;
+  @override
   Future<DetectionResult> detect(Project p, {void Function(double)? onProgress, bool Function()? cancelled}) async {
     onProgress?.call(0.5);
     return next;
   }
 
   @override
-  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus}) async {
+  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress}) async {
     rendered = p;
     renderedAss = buildAss(p);
-    throw Exception('test stops before encoding');
+    onProgress?.call(0.4);
+    if (renderFails) throw Exception('test stops before encoding');
+    return '/fake/exports/lyric.mp4';
   }
 }
 
@@ -44,6 +70,11 @@ Future<void> settle(WidgetTester tester) async {
 }
 
 Future<void> reveal(WidgetTester tester, Finder f) async {
+  if (f.evaluate().isEmpty) {
+    try {
+      await tester.scrollUntilVisible(f, -250, scrollable: listScroll(), maxScrolls: 30);
+    } catch (_) {/* not above: look below */}
+  }
   await tester.scrollUntilVisible(f, 250, scrollable: listScroll(), maxScrolls: 60);
   await tester.ensureVisible(f);
   await tester.pump(const Duration(milliseconds: 50));
@@ -58,6 +89,8 @@ Future<(FakePlayback, FakeServices)> openStudio(WidgetTester tester, {String lyr
   final fake = FakePlayback(), svc = FakeServices();
   await tester.pumpWidget(LyricsApp(playback: () => fake, services: svc));
   await tester.pump(const Duration(milliseconds: 100));
+  await tester.tap(find.text('Lyrics'));
+  await settle(tester);
   await tester.tap(find.text('Create a video project'));
   await settle(tester);
   await reveal(tester, find.byKey(const Key('importSong')));
@@ -75,14 +108,31 @@ Future<(FakePlayback, FakeServices)> openStudio(WidgetTester tester, {String lyr
 Future<void> seekTo(WidgetTester tester, FakePlayback fake, int ms) async {
   await fake.seek(Duration(milliseconds: ms));
   await tester.pump(const Duration(milliseconds: 50));
+  if (find.byType(LyricPreview).evaluate().isEmpty) {
+    await tester.scrollUntilVisible(find.byType(LyricPreview), -300, scrollable: listScroll(), maxScrolls: 40);
+    await tester.pump(const Duration(milliseconds: 50));
+  }
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    AppController.instance.tab = 0;
+    AppController.instance.pendingEditorClip = null;
+    AppController.instance.pendingLyricTemplate = null;
+    Library.instance.reset();
+    videoPreviewBuilder = (path) => Text('PLAYER $path');
+    clipPreviewBuilder = (c, pos, playing, onPos, onEnd) => Text('CLIP ${c.kind}');
+  });
 
   testWidgets('native studio opens', (tester) async {
     await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: FakeServices()));
     await tester.pump(const Duration(milliseconds: 100));
+    for (final t in ['Home', 'Lyrics', 'Editor', 'My Videos']) {
+      expect(find.text(t), findsWidgets);
+    }
+    await tester.tap(find.text('Lyrics'));
+    await settle(tester);
     expect(find.text('LYRICS'), findsOneWidget);
     expect(find.text('Projects'), findsOneWidget);
     expect(find.text('Studio'), findsOneWidget);
@@ -147,15 +197,19 @@ void main() {
     await seekTo(tester, fake, 44000);
     expect(inPreview('First words'), findsNothing);
 
+    await reveal(tester, find.text('Other guess (1:00.0)'));
     await tester.tap(find.text('Other guess (1:00.0)'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Detected singing at 1:00.0'), findsOneWidget);
+    await reveal(tester, find.text('Other guess (0:43.0)'));
     await tester.tap(find.text('Other guess (0:43.0)'));
     await tester.pump(const Duration(milliseconds: 100));
+    await reveal(tester, find.byKey(const Key('useDetected')));
     await tester.tap(find.byKey(const Key('useDetected')));
     await settle(tester);
     expect(find.byKey(const Key('vocalStart')), findsOneWidget);
     expect((tester.widget(find.byKey(const Key('vocalStart'))) as Text).data, '0:43.0');
+    await reveal(tester, find.text('+0.1s'));
     await tester.tap(find.text('+0.1s'));
     await tester.pump(const Duration(milliseconds: 100));
     expect((tester.widget(find.byKey(const Key('vocalStart'))) as Text).data, '0:43.1');
@@ -212,9 +266,102 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: FakeServices()));
     await settle(tester);
+    await tester.tap(find.text('Lyrics'));
+    await settle(tester);
     expect(find.textContaining('3 lines · 1 synced'), findsOneWidget);
     await tester.tap(find.text('Untitled project'));
     await settle(tester);
     expect((tester.widget(find.byKey(const Key('vocalStart'))) as Text).data, '0:12.1');
+  });
+
+  testWidgets('a finished render is kept in My Videos and survives a restart', (tester) async {
+    final (fake, svc) = await openStudio(tester);
+    svc.renderFails = false;
+    await reveal(tester, find.byKey(const Key('tapStart')));
+    await tester.tap(find.byKey(const Key('tapStart')));
+    await tester.pump(const Duration(milliseconds: 100));
+    fake.advance(const Duration(seconds: 5));
+    await tester.tap(find.byKey(const Key('tapButton')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('syncDone')));
+    await settle(tester);
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first).clearSnackBars();
+    await settle(tester);
+    await reveal(tester, find.byKey(const Key('render')));
+    await tester.tap(find.byKey(const Key('render')));
+    await settle(tester);
+    expect(Library.instance.videos.length, 1, reason: 'recorded the moment rendering finished');
+    expect(find.text('Your video is ready'), findsOneWidget);
+    expect(find.text('PLAYER /fake/exports/lyric.mp4'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('resultDone')));
+    await settle(tester);
+    expect(find.text('Your video is ready'), findsNothing);
+    await tester.tap(find.text('My Videos').last);
+    await settle(tester);
+    expect(find.byKey(Key('video-${Library.instance.videos.single.id}')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    Library.instance.reset();
+    await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: FakeServices()));
+    await settle(tester);
+    expect(Library.instance.videos.single.path, '/fake/exports/lyric.mp4', reason: 'still there after restarting the app');
+  });
+
+  testWidgets('home template starts a lyric project with the nature look; photos go into the slideshow', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final svc = FakeServices()..nextPicks = ['/fake/images/a.jpg', '/fake/images/b.jpg', '/fake/images/c.jpg', '/fake/images/d.jpg'];
+    await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: svc));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('tpl-leaves')));
+    await settle(tester);
+    expect(find.text('Choose your atmosphere'), findsOneWidget, reason: 'opened the Themes tab of the new project');
+    await reveal(tester, find.byKey(const Key('addPhotos')));
+    await tester.tap(find.byKey(const Key('addPhotos')));
+    await settle(tester);
+    await reveal(tester, find.textContaining('Photo slideshow'));
+    expect(find.textContaining('Photo slideshow (4/6)'), findsOneWidget);
+  });
+
+  testWidgets('video editor: create, split, duplicate, delete, export to My Videos', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final svc = FakeServices();
+    await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: svc));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('homeEditor')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('newEditorProject')));
+    await settle(tester);
+    expect(find.text('CLIP video'), findsOneWidget);
+    final slider = tester.getRect(find.byType(Slider).first);
+    await tester.tapAt(slider.center);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('splitClip')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('duplicateClip')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('deleteClip')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('exportEdit')));
+    await settle(tester);
+    final p = svc.editorRendered!;
+    expect(p.clips.length, 3, reason: 'video split in two + photo (duplicate then delete)');
+    expect(p.durationMs, 14000);
+    expect(Library.instance.videos.single.kind, 'editor');
+    expect(find.text('Your video is ready'), findsOneWidget);
+  });
+
+  testWidgets('a lyric video can be continued in the video editor', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: FakeServices()));
+    await settle(tester);
+    AppController.instance.openInEditor('/fake/exports/lyric.mp4', 'My song');
+    await settle(tester);
+    expect(find.text('My song'), findsWidgets);
+    expect(find.text('CLIP video'), findsOneWidget);
   });
 }

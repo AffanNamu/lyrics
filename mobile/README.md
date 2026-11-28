@@ -2,6 +2,14 @@
 
 Offline lyric-video studio for Android. No account, no network needed.
 
+## App structure
+- **Home** — start a lyric video (blank or from a template gallery) or a video edit; recent videos.
+- **Lyrics** — lyric-video projects (Projects / Studio / Themes).
+- **Editor** — the Video Editor: join videos and photos, trim, split, reorder, duplicate, mute, music track with
+  volume, 9:16 / 16:9 / 1:1, export. "Edit in Video Editor" sends a finished lyric video here.
+- **My Videos** — every render is kept in the app the moment it finishes (even if you left the screen): play it,
+  save it to the phone, share it, edit it further, or delete it.
+
 ## Features
 - Projects saved on the phone (schema v2, migrated automatically from older versions), undo / redo.
 - Import a song; play, seek, ±5 s, playback speed 0.5×–1.25×.
@@ -12,6 +20,8 @@ Offline lyric-video studio for Android. No account, no network needed.
 - **Automatic vocal-start detection** on the phone (`lib/vocal_detector.dart`, same model and rule as the browser;
   decoded with FFmpegKit, analysed in background isolates). Shows a confidence level; only applied when you accept.
 - **Live preview** that shows exactly the cue the video will show at the current playback position.
+- **Nature templates** (Green Leaves, Cherry Blossom, Forest Fireflies, Golden Fields, Gentle Rain): animated
+  scenes; add up to 6 photos and they crossfade with a slow pan behind the lyrics, in the preview and the MP4.
 - **Style:** 5 lyric animations (clean fade, karaoke fill, pop bounce, caption box, handwritten ink), 8 bundled fonts, size,
   vertical position, uppercase, text and highlight colours, 6 animated themes (including *Dear Letter*: paper on a
   wooden table, rose petals, handwritten heading, words inking in as sung) or your own photo (with slow drift

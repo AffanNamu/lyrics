@@ -368,6 +368,9 @@ export class Panels {
       section('Animated background', h('p.hint', 'Shown behind photos/videos set to “Fit”, and whenever there is no clip.'),
         chips(Object.entries(BACKGROUNDS).map(([k, v]) => [k, v.name]), bg.type, v => { bg.type = v; custom(); }, '.grid3'),
         h('div.color-row', null, ...[0, 1, 2].map(i => color('Color ' + (i + 1), bg.colors[i], v => bg.colors[i] = v)))),
+      section('Photo slideshow', h('p.hint', 'Up to 6 photos that crossfade with a slow pan behind the lyrics. Works great with the nature templates.'),
+        this.photoPicker(p),
+        (bg.photos || []).length ? range('Darken photos', bg.photoDim ?? 0.3, 0, 0.8, 0.05, v => bg.photoDim = v, v => Math.round(v * 100) + '%') : null),
       section('Finishing touches',
         range('Vignette', ov.vignette, 0, 0.8, 0.05, v => ov.vignette = v, v => Math.round(v * 100) + '%'),
         range('Film grain', ov.grain, 0, 1, 0.05, v => ov.grain = v, v => Math.round(v * 100) + '%'),
@@ -376,6 +379,27 @@ export class Panels {
         text(ov.titleMode === 'letter' ? 'Letter heading' : 'Song title', ov.title || '', v => ov.title = v, ov.titleMode === 'letter' ? 'e.g. dear dunya,' : 'Shown at the top'),
         text('Artist', ov.artist || '', v => ov.artist = v, 'Optional')),
       section('Canvas', chips(Object.entries(ASPECTS).map(([k, v]) => [k, `${k} ${v[2]}`]), p.aspect, v => { p.aspect = v; [p.width, p.height] = ASPECTS[v]; }, '.grid2')));
+  }
+
+  photoPicker(p) {
+    const bg = p.background; bg.photos = bg.photos || [];
+    const grid = h('div.photo-grid');
+    bg.photos.forEach((id, i) => {
+      const m = store.media.get(id); if (!m) return;
+      grid.append(h('div.photo', { style: { backgroundImage: m.thumb ? `url(${m.thumb})` : '' } },
+        h('button.icon-btn.sm', { title: 'Remove from slideshow', onclick: () => { bg.photos.splice(i, 1); store.commit(); } }, icon('x', 13))));
+    });
+    if (bg.photos.length < 6) {
+      const inp = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async e => {
+        const files = [...e.target.files].slice(0, 6 - bg.photos.length); e.target.value = '';
+        for (const f of files) {
+          try { const m = await importFile(f, p.id); await db.putMedia(m); store.media.set(m.id, m); bg.photos.push(m.id); } catch (err) { toast(err.message || 'Could not read ' + f.name, 'error'); }
+        }
+        store.commit(); store.emit('media');
+      } });
+      grid.append(inp, h('button.photo.add', { title: 'Add photos', onclick: () => inp.click() }, icon('image', 20), h('small', 'Add')));
+    }
+    return grid;
   }
 
   // ---- Edit (inspector) -----------------------------------------------------

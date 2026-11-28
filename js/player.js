@@ -107,6 +107,7 @@ export class Player {
     if (!im) { const m = store.media.get(id); if (!m) return null; im = new Image(); im.onload = () => this.invalidate(); im.src = mediaUrl(m); this.images.set(id, im); }
     return im;
   }
+  getPhoto = (id) => { const im = this._image(id); return im?.complete && im.naturalWidth ? { img: im, w: im.naturalWidth, h: im.naturalHeight } : null; };
   getSource = (clip) => {
     if (clip.kind === 'image') { const im = this._image(clip.mediaId); return im?.complete && im.naturalWidth ? { img: im, w: im.naturalWidth, h: im.naturalHeight } : null; }
     const v = this._video(clip.mediaId);
@@ -177,7 +178,7 @@ export class Player {
   draw() {
     const p = store.project; if (!p) return;
     this.renderer.render(this.ctx, this.canvas.width, this.canvas.height, p, this.time, this.getSource,
-      { level: levelAt(p, store.media, this.time), dur: this.duration });
+      { level: levelAt(p, store.media, this.time), dur: this.duration, getPhoto: this.getPhoto });
   }
   snapshot(max = 360) {
     const s = max / Math.max(this.canvas.width, this.canvas.height), c = document.createElement('canvas');

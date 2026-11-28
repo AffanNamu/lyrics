@@ -131,6 +131,8 @@ export async function exportProject(project, media, opts, hooks = {}) {
   }
   cancelled();
 
+  for (const id of project.background?.photos || []) { const m = media.get(id); if (m && !images.has(m.id)) images.set(m.id, await loadImage(m)); }
+  const getPhoto = id => images.get(id) || null;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d', { alpha: false }), renderer = new Renderer();
   const output = new MB.Output({
@@ -154,7 +156,7 @@ export async function exportProject(project, media, opts, hooks = {}) {
         const c = s.e.clip;
         current = c.kind === 'image' ? images.get(c.mediaId) : await sources.get(c.id)?.frame(c.id, s.st);
       }
-      renderer.render(ctx, W, H, project, t, () => current, { level: levelAt(project, media, t), dur, cues });
+      renderer.render(ctx, W, H, project, t, () => current, { level: levelAt(project, media, t), dur, cues, getPhoto });
       await vsrc.add(t, 1 / fps);
       while (asrc && audioPos < mixed.length && audioPos / mixed.sampleRate <= t + 1) {
         const to = Math.min(mixed.length, audioPos + chunk); await asrc.add(sliceBuffer(mixed, audioPos, to)); audioPos = to;

@@ -1,7 +1,7 @@
 // Compositor: draws one frame of a project at time t. Used identically by the live preview and the exporter.
 import { clamp, easeInOut, rnd } from './util.js';
 import { clipDur, layout, duration, cuesOf } from './store.js';
-import { drawBackground, paperRect } from './backgrounds.js';
+import { drawBackground, paperRect, drawSlideshow, drawNatureParticles, BACKGROUNDS } from './backgrounds.js';
 import { drawLyrics, fontOf } from './lyricfx.js';
 
 export const FILTERS = {
@@ -73,7 +73,14 @@ export class Renderer {
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none';
     const local = e ? clamp(t - e.start, 0, e.end - e.start) : 0, cd = e ? e.end - e.start : 0;
     const tr = e?.clip.transition, td = tr && tr.type !== 'none' ? Math.min(tr.dur, cd / 2) : 0, inTr = td > 0 && local < td;
-    if (!e || e.clip.fit === 'contain' || inTr || (e.clip.rotate || 0) % 90 !== 0) drawBackground(ctx, env, project.background);
+    if (!e || e.clip.fit === 'contain' || inTr || (e.clip.rotate || 0) % 90 !== 0) {
+      const bg = project.background, imgs = bg?.photos?.length && opts.getPhoto ? bg.photos.map(opts.getPhoto).filter(Boolean) : [];
+      if (imgs.length) {
+        drawSlideshow(ctx, env, imgs);
+        ctx.fillStyle = `rgba(0,0,0,${bg.photoDim ?? 0.3})`; ctx.fillRect(0, 0, W, H);
+        if (BACKGROUNDS[bg.type]?.nature) drawNatureParticles(ctx, env, bg.type);
+      } else drawBackground(ctx, env, bg);
+    }
 
     if (e) {
       const clip = e.clip;

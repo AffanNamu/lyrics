@@ -45,8 +45,9 @@ class LyricStyle {
 }
 
 class Project {
-  Project(this.id, this.title, {this.audioPath, this.durationMs = 0, this.theme = 'aurora', List<LyricLine>? lines, LyricStyle? style, this.vocalStartMs, this.vocalStartSource, this.detection, this.backgroundImage, this.backgroundDim = 0.35})
+  Project(this.id, this.title, {this.audioPath, this.durationMs = 0, this.theme = 'aurora', List<LyricLine>? lines, LyricStyle? style, this.vocalStartMs, this.vocalStartSource, this.detection, this.backgroundImage, this.backgroundDim = 0.35, List<String>? photos})
       : lines = lines ?? [],
+        photos = photos ?? [],
         style = style ?? LyricStyle();
   String id, title, theme;
   String? audioPath, backgroundImage, vocalStartSource;
@@ -55,6 +56,9 @@ class Project {
   double backgroundDim;
   List<LyricLine> lines;
   LyricStyle style;
+
+  /// Photos for the background slideshow (up to 6), shown in order with a crossfade and a slow pan.
+  List<String> photos;
   DetectionResult? detection;
 
   Resolved resolve() => resolveCues(lines, durationMs: durationMs > 0 ? durationMs : null, vocalStartMs: vocalStartMs);
@@ -73,6 +77,7 @@ class Project {
         'detection': detection?.toJson(),
         'backgroundImage': backgroundImage,
         'backgroundDim': backgroundDim,
+        'photos': photos,
       };
 
   /// Reads any stored project; schema v1 (no `schemaVersion`) is migrated per SYNC_SPEC §6.
@@ -93,6 +98,7 @@ class Project {
       detection: j['detection'] is Map ? DetectionResult.fromJson(Map<String, dynamic>.from(j['detection'] as Map)) : null,
       backgroundImage: j['backgroundImage'] as String?,
       backgroundDim: (j['backgroundDim'] as num?)?.toDouble() ?? 0.35,
+      photos: ((j['photos'] as List?) ?? const []).map((e) => e.toString()).toList(),
     );
   }
 
