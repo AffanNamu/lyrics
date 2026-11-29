@@ -1,0 +1,303 @@
+name: Build LYRICS Studio iOS (TestFlight)
+
+# Mirrors the proven TestFlight pipeline of AffanNamu/EleagueHub3 (manual signing with an Apple Distribution
+# certificate + App Store provisioning profile, upload with an App Store Connect API key), adapted to this app:
+# the Flutter project lives in mobile/, the iOS host project is generated on every run, and the app is offline-only
+# (no Firebase, no ads, no tracking).
+#
+# Without signing secrets the job still runs an unsigned release compile (flutter build ios --no-codesign), so we
+# know the app builds for iPhone before any Apple credentials exist. With them it builds a signed IPA and, when the
+# App Store Connect API key secrets are set too, uploads it to TestFlight.
+#
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   IOS_DIST_CERT_P12_B64       base64 of the Apple Distribution certificate (.p12) — the same one EleagueHub3 uses
+#   IOS_DIST_CERT_PASSWORD      password of that .p12
+#   KEYCHAIN_PASSWORD           any throwaway password for the temporary CI keychain
+#   IOS_EXPORT_TEAM_ID          Apple Developer Team ID (10 characters)
+#   IOS_PROVISION_PROFILE_B64   base64 of the App Store provisioning profile made for THIS app's bundle ID
+#   IOS_PROVISION_PROFILE_NAME  that profile's exact name as shown in the Apple Developer portal
+#   ASC_API_KEY_ID / ASC_API_ISSUER_ID / ASC_API_KEY_P8_B64   App Store Connect API key (same team, can be reused)
+# Repository variable (optional): IOS_BUNDLE_ID — defaults to com.lyricsstudio.app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'spec/**'
+      - 'models/**'
+      - '.github/workflows/ios.yml'
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # App Store Connect requires apps built with the iOS 26 SDK (Xcode 26) — the macos-26 image provides it.
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'com.lyricsstudio.app' }}
+      DISPLAY_NAME: LYRICS Studio
+      IOS_MIN: '15.0'
+      ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+      ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+      ASC_API_KEY_P8_B64: ${{ secrets.ASC_API_KEY_P8_B64 }}
+      HAS_CERT: ${{ secrets.IOS_DIST_CERT_P12_B64 != '' && secrets.IOS_PROVISION_PROFILE_B64 != '' && secrets.IOS_EXPORT_TEAM_ID != '' && secrets.IOS_PROVISION_PROFILE_NAME != '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter configuration
+        run: |
+          flutter --version
+          flutter config --no-analytics
+          # Keep the CocoaPods integration (FFmpegKit and other plugins ship as pods), as in EleagueHub3.
+          flutter config --no-enable-swift-package-manager
+
+      - name: Generate the iOS host project and set the bundle ID
+        run: |
+          set -euo pipefail
+          flutter create --platforms=ios --org com.lyricsstudio --project-name lyrics_studio .
+          PBX=ios/Runner.xcodeproj/project.pbxproj
+          # flutter create derives com.lyricsstudio.lyricsStudio; the App Store app record uses $BUNDLE_ID.
+          sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = com\.lyricsstudio\.lyricsStudio/PRODUCT_BUNDLE_IDENTIFIER = ${BUNDLE_ID}/g" "$PBX"
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = ${IOS_MIN};/g" "$PBX"
+          grep -q "PRODUCT_BUNDLE_IDENTIFIER = ${BUNDLE_ID};" "$PBX" || { echo "::error::bundle ID patch failed"; grep PRODUCT_BUNDLE_IDENTIFIER "$PBX"; exit 1; }
+          grep "PRODUCT_BUNDLE_IDENTIFIER" "$PBX"
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Tests
+        run: flutter test
+
+      - name: Podfile (iOS 15, all pods aligned)
+        run: |
+          set -euo pipefail
+          cat > ios/Podfile <<'PODFILE'
+          platform :ios, '15.0'
+          ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+          project 'Runner', { 'Debug' => :debug, 'Profile' => :release, 'Release' => :release }
+
+          def flutter_root
+            generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+            raise "#{generated_xcode_build_settings_path} must exist. Run flutter pub get first" unless File.exist?(generated_xcode_build_settings_path)
+            File.foreach(generated_xcode_build_settings_path) do |line|
+              matches = line.match(/FLUTTER_ROOT\=(.*)/)
+              return matches[1].strip if matches
+            end
+            raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}"
+          end
+
+          require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+          flutter_ios_podfile_setup
+
+          target 'Runner' do
+            use_frameworks!
+            flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+            target 'RunnerTests' do
+              inherit! :search_paths
+            end
+          end
+
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              flutter_additional_ios_build_settings(target)
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+              end
+            end
+          end
+          PODFILE
+
+      - name: Info.plist (name, permissions, export compliance)
+        run: |
+          set -euo pipefail
+          P=ios/Runner/Info.plist
+          pb() { /usr/libexec/PlistBuddy -c "Delete :$1" "$P" >/dev/null 2>&1 || true; /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$P"; }
+          pb CFBundleDisplayName string "$DISPLAY_NAME"
+          pb NSPhotoLibraryUsageDescription string "LYRICS Studio uses your photos and videos to make lyric videos and edits on this iPhone. Nothing is uploaded."
+          pb NSPhotoLibraryAddUsageDescription string "LYRICS Studio saves the videos you create to your photo library when you ask it to."
+          pb NSAppleMusicUsageDescription string "LYRICS Studio lets you pick a song from your device to use in your lyric video. Nothing is uploaded."
+          pb ITSAppUsesNonExemptEncryption bool false
+          pb UIFileSharingEnabled bool true
+          pb LSSupportsOpeningDocumentsInPlace bool true
+          pb UIRequiresFullScreen bool true
+          /usr/libexec/PlistBuddy -c "Print" "$P"
+
+      - name: Privacy manifest (offline app, no tracking, no data collected)
+        run: |
+          set -euo pipefail
+          cat > ios/Runner/PrivacyInfo.xcprivacy <<'XML'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>NSPrivacyTracking</key>
+          	<false/>
+          	<key>NSPrivacyTrackingDomains</key>
+          	<array/>
+          	<key>NSPrivacyCollectedDataTypes</key>
+          	<array/>
+          	<key>NSPrivacyAccessedAPITypes</key>
+          	<array>
+          		<dict>
+          			<key>NSPrivacyAccessedAPIType</key>
+          			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+          			<key>NSPrivacyAccessedAPITypeReasons</key>
+          			<array><string>CA92.1</string></array>
+          		</dict>
+          		<dict>
+          			<key>NSPrivacyAccessedAPIType</key>
+          			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+          			<key>NSPrivacyAccessedAPITypeReasons</key>
+          			<array><string>C617.1</string></array>
+          		</dict>
+          	</array>
+          </dict>
+          </plist>
+          XML
+          plutil -lint ios/Runner/PrivacyInfo.xcprivacy
+          gem list -i xcodeproj >/dev/null 2>&1 || gem install xcodeproj --no-document
+          cat > "$RUNNER_TEMP/add_privacy.rb" <<'RUBY'
+          require 'xcodeproj'
+          project = Xcodeproj::Project.open('ios/Runner.xcodeproj')
+          target = project.targets.find { |t| t.name == 'Runner' } or raise 'Runner target not found'
+          group = project.main_group.find_subpath('Runner', true)
+          ref = group.children.find { |c| c.respond_to?(:path) && c.path == 'PrivacyInfo.xcprivacy' } || group.new_reference('PrivacyInfo.xcprivacy')
+          target.add_resources([ref]) unless target.resources_build_phase.files.any? { |f| f.file_ref == ref }
+          project.save
+          puts 'PrivacyInfo.xcprivacy is in Copy Bundle Resources'
+          RUBY
+          ruby "$RUNNER_TEMP/add_privacy.rb"
+
+      - name: App icons
+        run: dart run flutter_launcher_icons
+
+      - name: App Store requirements check
+        run: |
+          set -euo pipefail
+          P=ios/Runner/Info.plist; fail=0
+          for k in NSPhotoLibraryUsageDescription NSPhotoLibraryAddUsageDescription NSAppleMusicUsageDescription; do
+            [ -n "$(/usr/libexec/PlistBuddy -c "Print :$k" "$P" 2>/dev/null || true)" ] || { echo "::error::$k missing"; fail=1; }
+          done
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$P")" = "false" ] || { echo "::error::ITSAppUsesNonExemptEncryption must be false"; fail=1; }
+          if /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$P" >/dev/null 2>&1; then echo "::error::no background modes are used by this app"; fail=1; fi
+          [ -s ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png ] || { echo "::error::1024 px App Store icon missing"; fail=1; }
+          [ "$fail" -eq 0 ] && echo "✅ Info.plist, privacy manifest and icon meet the App Store checks"
+          exit $fail
+
+      - name: Install CocoaPods dependencies
+        run: cd ios && pod install --repo-update
+
+      - name: Unsigned release compile (no Apple credentials yet)
+        if: env.HAS_CERT != 'true'
+        run: |
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
+          echo "::notice::The app compiles for iPhone. Add the signing secrets listed at the top of ios.yml to produce a TestFlight build."
+
+      - name: Install signing certificate & provisioning profile
+        if: env.HAS_CERT == 'true'
+        env:
+          IOS_DIST_CERT_P12_B64: ${{ secrets.IOS_DIST_CERT_P12_B64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISION_PROFILE_B64: ${{ secrets.IOS_PROVISION_PROFILE_B64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "${KEYCHAIN_PASSWORD:-}" ] || { echo "::error::KEYCHAIN_PASSWORD secret is missing"; exit 1; }
+          CERT="$RUNNER_TEMP/dist.p12"; PROFILE="$RUNNER_TEMP/profile.mobileprovision"; KC="$RUNNER_TEMP/ci.keychain-db"
+          printf '%s' "$IOS_DIST_CERT_P12_B64" | tr -d '[:space:]' | base64 --decode -o "$CERT"
+          printf '%s' "$IOS_PROVISION_PROFILE_B64" | tr -d '[:space:]' | base64 --decode -o "$PROFILE"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
+          security import "$CERT" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KC"
+          security list-keychain -d user -s "$KC" $(security list-keychain -d user | sed 's/"//g')
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp "$PROFILE" ~/Library/MobileDevice/Provisioning\ Profiles/
+          echo "── signing identities ──"; security find-identity -v -p codesigning "$KC" || true
+          echo "── profile app ID (must end with ${BUNDLE_ID}) ──"
+          security cms -D -i "$PROFILE" | grep -A1 "application-identifier\|<key>Name</key>" || true
+
+      - name: Build signed IPA
+        if: env.HAS_CERT == 'true'
+        env:
+          IOS_EXPORT_TEAM_ID: ${{ secrets.IOS_EXPORT_TEAM_ID }}
+          IOS_PROVISION_PROFILE_NAME: ${{ secrets.IOS_PROVISION_PROFILE_NAME }}
+        run: |
+          set -euo pipefail
+          cat > ios/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>${IOS_EXPORT_TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key>
+            <dict><key>${BUNDLE_ID}</key><string>${IOS_PROVISION_PROFILE_NAME}</string></dict>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          # Same signing approach as EleagueHub3: manual style + Distribution identity for every target, and the
+          # profile specifier only on the Runner target (pods must not get a profile).
+          export FLUTTER_XCODE_CODE_SIGN_STYLE="Manual"
+          export FLUTTER_XCODE_CODE_SIGN_IDENTITY="Apple Distribution"
+          export FLUTTER_XCODE_DEVELOPMENT_TEAM="$IOS_EXPORT_TEAM_ID"
+          ESCAPED_ID=$(printf '%s' "$BUNDLE_ID" | sed 's/\./\\./g')
+          perl -pi -e 's/(PRODUCT_BUNDLE_IDENTIFIER = '"$ESCAPED_ID"';)/$1\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "'"${IOS_PROVISION_PROFILE_NAME}"'";/' ios/Runner.xcodeproj/project.pbxproj
+          grep "PROVISIONING_PROFILE_SPECIFIER" ios/Runner.xcodeproj/project.pbxproj
+          # Build number = run number of this workflow: always higher than the previous upload.
+          flutter build ipa --release --build-number=${{ github.run_number }} --export-options-plist=ios/ExportOptions.plist
+
+      - name: Verify IPA
+        if: env.HAS_CERT == 'true'
+        run: |
+          set -euo pipefail
+          IPA=$(find build/ios/ipa -name "*.ipa" | head -n1)
+          [ -n "$IPA" ] || { echo "::error::No IPA produced"; exit 1; }
+          D=$(mktemp -d); unzip -q -o "$IPA" 'Payload/Runner.app/Info.plist' 'Payload/Runner.app/PrivacyInfo.xcprivacy' -d "$D" || true
+          [ -f "$D/Payload/Runner.app/PrivacyInfo.xcprivacy" ] || { echo "::error::PrivacyInfo.xcprivacy is not inside the app"; exit 1; }
+          echo "✅ $IPA ($(du -h "$IPA" | cut -f1)), bundle $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$D/Payload/Runner.app/Info.plist") build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$D/Payload/Runner.app/Info.plist")"
+
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_CERT == 'true'
+        with:
+          name: lyrics-studio-ios-ipa
+          path: mobile/build/ios/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload to App Store Connect (TestFlight)
+        if: env.HAS_CERT == 'true' && env.ASC_API_KEY_ID != '' && env.ASC_API_ISSUER_ID != '' && env.ASC_API_KEY_P8_B64 != ''
+        run: |
+          set -euo pipefail
+          KEY_ID=$(printf '%s' "$ASC_API_KEY_ID" | tr -d '[:space:]'); ISSUER=$(printf '%s' "$ASC_API_ISSUER_ID" | tr -d '[:space:]')
+          mkdir -p ~/private_keys
+          printf '%s' "$ASC_API_KEY_P8_B64" | tr -d '[:space:]' | base64 --decode -o ~/private_keys/AuthKey_${KEY_ID}.p8
+          IPA=$(find build/ios/ipa -name "*.ipa" | head -n1)
+          xcrun altool --upload-app --type ios --file "$IPA" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" --verbose
+          echo "✅ Uploaded to App Store Connect — it appears in TestFlight after Apple finishes processing (usually 5–30 minutes)."
+
+      - name: TestFlight upload skipped
+        if: env.HAS_CERT == 'true' && (env.ASC_API_KEY_ID == '' || env.ASC_API_ISSUER_ID == '' || env.ASC_API_KEY_P8_B64 == '')
+        run: echo "::notice::App Store Connect API key secrets are not set — the IPA is available as a workflow artifact only."
