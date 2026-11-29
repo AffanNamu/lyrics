@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'editor_model.dart';
 import 'library.dart';
+import 'pick_source.dart';
 import 'lyrics_format.dart' show newId;
 import 'services.dart';
 import 'videos_screen.dart';
@@ -107,7 +108,9 @@ class _EditorHomeState extends State<EditorHome> {
                 FilledButton.icon(
                     key: const Key('newEditorProject'),
                     onPressed: () async {
-                      final paths = await widget.services.pickManyAndCopy(FileType.media, 'editor');
+                      final files = await chooseFromFiles(context, PickKind.media);
+                      if (files == null || !context.mounted) return;
+                      final paths = await widget.services.pickManyAndCopy(FileType.media, 'editor', fromFiles: files);
                       final p = EditorProject(clips: await clipsFromFiles(paths, widget.services));
                       await _open(p, isNew: true);
                     },
@@ -294,7 +297,9 @@ class _EditorScreenState extends State<EditorScreen> {
       });
 
   Future<void> _addMedia() async {
-    final paths = await widget.services.pickManyAndCopy(FileType.media, 'editor');
+    final files = await chooseFromFiles(context, PickKind.media);
+    if (files == null || !mounted) return;
+    final paths = await widget.services.pickManyAndCopy(FileType.media, 'editor', fromFiles: files);
     final add = await clipsFromFiles(paths, widget.services);
     if (add.isEmpty) return;
     p.clips.insertAll(p.clips.isEmpty ? 0 : sel + 1, add);
@@ -561,7 +566,9 @@ class _EditorScreenState extends State<EditorScreen> {
                     ? TextButton.icon(
                         key: const Key('addMusic'),
                         onPressed: () async {
-                          final m = await widget.services.pickAndCopy(FileType.audio, 'editor', 'music');
+                          final files = await chooseFromFiles(context, PickKind.audio);
+                          if (files == null || !context.mounted) return;
+                          final m = await widget.services.pickAndCopy(FileType.audio, 'editor', 'music', fromFiles: files);
                           if (m != null) {
                             p.musicPath = m;
                             commit();

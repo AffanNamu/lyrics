@@ -23,13 +23,13 @@ class FakeServices implements StudioServices {
   EditorProject? editorRendered;
   List<String> nextPicks = ['/fake/editor/clip1.mp4', '/fake/editor/photo1.jpg'];
   @override
-  Future<String?> pickAndCopy(FileType type, String folder, String baseName) async => '/fake/$folder/$baseName.mp3';
+  Future<String?> pickAndCopy(FileType type, String folder, String baseName, {bool fromFiles = false}) async => '/fake/$folder/$baseName.mp3';
   @override
   Future<String?> pickTextFile() async => '[00:12.00]From file\n[00:14.50]Second';
   @override
   Future<String?> saveFile(String name, Uint8List bytes) async => '/fake/out/$name';
   @override
-  Future<List<String>> pickManyAndCopy(FileType type, String folder, {int max = 20}) async => nextPicks.take(max).toList();
+  Future<List<String>> pickManyAndCopy(FileType type, String folder, {int max = 20, bool fromFiles = false}) async => nextPicks.take(max).toList();
   @override
   Future<String?> saveVideo(String path, String name) async => '/fake/saved/$name';
   @override

@@ -20,8 +20,9 @@ import 'project.dart';
 import 'vocal_detector.dart';
 
 abstract class StudioServices {
-  Future<String?> pickAndCopy(FileType type, String folder, String baseName);
-  Future<List<String>> pickManyAndCopy(FileType type, String folder, {int max = 20});
+  /// [fromFiles]: browse the Files app (by file extension) instead of the system Photos / Music library.
+  Future<String?> pickAndCopy(FileType type, String folder, String baseName, {bool fromFiles = false});
+  Future<List<String>> pickManyAndCopy(FileType type, String folder, {int max = 20, bool fromFiles = false});
   Future<String?> pickTextFile();
   Future<String?> saveFile(String name, Uint8List bytes);
   Future<String?> saveVideo(String path, String name);
@@ -49,17 +50,34 @@ class DeviceServices implements StudioServices {
     return out;
   }
 
+  static const _audioExt = ['mp3', 'm4a', 'aac', 'wav', 'aif', 'aiff', 'caf', 'flac', 'ogg', 'opus'];
+  static const _imageExt = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'];
+  static const _videoExt = ['mp4', 'mov', 'm4v', '3gp', 'mkv', 'webm', 'avi'];
+
+  Future<FilePickerResult?> _pick(FileType type, {required bool many, required bool fromFiles}) {
+    // iOS: FileType.audio only shows the iTunes/Music library and FileType.image only Photos,
+    // so Files-app browsing picks by extension instead.
+    if (!fromFiles) return FilePicker.platform.pickFiles(type: type, allowMultiple: many);
+    final ext = switch (type) {
+      FileType.audio => _audioExt,
+      FileType.image => _imageExt,
+      FileType.video => _videoExt,
+      _ => [..._imageExt, ..._videoExt],
+    };
+    return FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ext, allowMultiple: many);
+  }
+
   @override
-  Future<String?> pickAndCopy(FileType type, String folder, String baseName) async {
-    final f = await FilePicker.platform.pickFiles(type: type);
+  Future<String?> pickAndCopy(FileType type, String folder, String baseName, {bool fromFiles = false}) async {
+    final f = await _pick(type, many: false, fromFiles: fromFiles);
     final path = f?.files.single.path;
     if (path == null) return null;
     return _copyIn(path, folder, baseName, f!.files.single.extension);
   }
 
   @override
-  Future<List<String>> pickManyAndCopy(FileType type, String folder, {int max = 20}) async {
-    final f = await FilePicker.platform.pickFiles(type: type, allowMultiple: true);
+  Future<List<String>> pickManyAndCopy(FileType type, String folder, {int max = 20, bool fromFiles = false}) async {
+    final f = await _pick(type, many: true, fromFiles: fromFiles);
     final out = <String>[];
     for (final file in (f?.files ?? const <PlatformFile>[]).take(max)) {
       if (file.path != null) out.add(await _copyIn(file.path!, folder, 'm', file.extension));

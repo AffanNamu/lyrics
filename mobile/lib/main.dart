@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'export_ass.dart' show hiddenLineCount;
 import 'letter_scene.dart';
 import 'library.dart';
+import 'pick_source.dart';
 import 'nature.dart';
 import 'videos_screen.dart';
 import 'shell.dart';
@@ -296,7 +297,9 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
   Future<void> _importSong() async {
     final p = current;
     if (p == null) return;
-    final path = await svc.pickAndCopy(FileType.audio, 'audio', p.id);
+    final files = await chooseFromFiles(context, PickKind.audio);
+    if (files == null || !mounted) return;
+    final path = await svc.pickAndCopy(FileType.audio, 'audio', p.id, fromFiles: files);
     if (path == null) return;
     final d = await player.setFile(path);
     p.audioPath = path;
@@ -307,7 +310,9 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
   Future<void> _pickBackground() async {
     final p = current;
     if (p == null) return;
-    final path = await svc.pickAndCopy(FileType.image, 'images', p.id);
+    final files = await chooseFromFiles(context, PickKind.images);
+    if (files == null || !mounted) return;
+    final path = await svc.pickAndCopy(FileType.image, 'images', p.id, fromFiles: files);
     if (path == null) return;
     p.backgroundImage = path;
     commit();
@@ -1059,7 +1064,9 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
               InkWell(
                   key: const Key('addPhotos'),
                   onTap: () async {
-                    final add = await svc.pickManyAndCopy(FileType.image, 'images', max: maxPhotos - p.photos.length);
+                    final files = await chooseFromFiles(context, PickKind.images);
+                    if (files == null || !mounted) return;
+                    final add = await svc.pickManyAndCopy(FileType.image, 'images', max: maxPhotos - p.photos.length, fromFiles: files);
                     if (add.isEmpty) return;
                     p.photos.addAll(add);
                     commit();
