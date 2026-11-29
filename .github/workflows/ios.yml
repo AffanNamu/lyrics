@@ -288,6 +288,7 @@ jobs:
           retention-days: 30
 
       - name: Upload to App Store Connect (TestFlight)
+        id: upload
         if: env.HAS_CERT == 'true' && env.ASC_API_KEY_ID != '' && env.ASC_API_ISSUER_ID != '' && env.ASC_API_KEY_P8_B64 != ''
         run: |
           set -euo pipefail
@@ -298,6 +299,20 @@ jobs:
           xcrun altool --upload-app --type ios --file "$IPA" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" --verbose
           echo "✅ Uploaded to App Store Connect — it appears in TestFlight after Apple finishes processing (usually 5–30 minutes)."
 
-      - name: TestFlight upload skipped
+      - name: Stop — App Store Connect API key secrets missing
         if: env.HAS_CERT == 'true' && (env.ASC_API_KEY_ID == '' || env.ASC_API_ISSUER_ID == '' || env.ASC_API_KEY_P8_B64 == '')
-        run: echo "::notice::App Store Connect API key secrets are not set — the IPA is available as a workflow artifact only."
+        run: |
+          echo "::error::ASC_API_KEY_ID, ASC_API_ISSUER_ID or ASC_API_KEY_P8_B64 is not set, so the build could NOT be sent to TestFlight."
+          exit 1
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ "${{ steps.upload.outcome }}" = "success" ]; then
+            MSG="✅ Build ${{ github.run_number }} was uploaded to App Store Connect. It appears in TestFlight after Apple finishes processing (usually 5–30 minutes)."
+          elif [ "$HAS_CERT" != "true" ]; then
+            MSG="ℹ️ Signing secrets not set — compiled only, nothing sent to TestFlight."
+          else
+            MSG="❌ Build ${{ github.run_number }} was NOT uploaded to TestFlight — open the failed step above."
+          fi
+          echo "$MSG"; echo "### $MSG" >> "$GITHUB_STEP_SUMMARY"
