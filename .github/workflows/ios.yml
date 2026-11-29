@@ -38,7 +38,7 @@ permissions:
 
 jobs:
   build:
-    # App Store Connect requires apps built with the iOS 26 SDK (Xcode 26) — the macos-26 image provides it.
+    # App Store Connect requires the iOS 26 SDK now and the iOS 27 SDK from April 2027 — the Xcode step picks the newest released one.
     runs-on: macos-26
     timeout-minutes: 90
     defaults:
@@ -55,6 +55,20 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Use the newest released Xcode (iOS 27 SDK required from April 2027, ITMS-90725)
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          # Released builds only: App Store Connect rejects apps built with beta / RC Xcode.
+          BEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -viE 'beta|_rc|release_candidate' \
+            | sed -E 's#.*/Xcode_([0-9.]+)\.app#\1 &#' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1 | cut -d' ' -f2 || true)
+          if [ -n "$BEST" ]; then sudo xcode-select -s "$BEST/Contents/Developer"; fi
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version); echo "iOS SDK: $SDK"
+          if [ "${SDK%%.*}" -lt 27 ]; then
+            echo "::warning::This runner has no released Xcode 27 yet (iOS SDK $SDK). Fine for now; Apple requires the iOS 27 SDK from April 2027."
+          fi
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
