@@ -245,6 +245,7 @@ BACKGROUNDS.paper = {
 
 // ---- Nature templates (same looks and slideshow timing as the Android app, mobile/lib/nature.dart) ---------------
 export const NATURE = {
+  madinah: { name: 'Madinah', sky: ['#0b1e4a', '#2a4b8c', '#6b4a2a'], particle: 'glow' },
   leaves: { name: 'Green Leaves', sky: ['#0f3d22', '#2e7d32', '#0a2614'], particle: 'leaf' },
   blossom: { name: 'Cherry Blossom', sky: ['#fce4ec', '#f2a7c3', '#8e5a7e'], particle: 'blossom' },
   fireflies: { name: 'Forest Fireflies', sky: ['#07170f', '#14402a', '#020805'], particle: 'firefly' },
@@ -294,6 +295,15 @@ export function drawNatureParticles(ctx, { W, H, t, S }, type) {
       const dur = 14 + 8 * rnd(i + 0.4), ph = ((t + dur * rnd(i)) % dur) / dur;
       const x = W * (rnd(i + 0.8) - 0.1) + ph * W * 0.35, y = H * (1.05 - ph * 1.1) + Math.sin(t + i) * 30 * S;
       glow(ctx, x, y, (6 + 5 * rnd(i)) * S, '#ffffff', 0.9);
+    }
+  } else if (n.particle === 'glow') {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 26; i++) {
+      const dur = 12 + 8 * rnd(i + 0.4), ph = ((t + dur * rnd(i)) % dur) / dur;
+      const x = W * rnd(i + 0.8) + Math.sin(t * 0.5 + i) * 30 * S, y = H * (1.05 - ph * 1.1);
+      const a = clamp(Math.sin(ph * Math.PI) * (0.55 + 0.45 * Math.sin(t * 2 + i)), 0, 1);
+      glow(ctx, x, y, (14 + 10 * rnd(i)) * S, '#ffd682', 0.4 * a);
+      ctx.fillStyle = `rgba(255,240,200,${a})`; ctx.beginPath(); ctx.arc(x, y, (2 + 2 * rnd(i + 0.2)) * S, 0, Math.PI * 2); ctx.fill();
     }
   } else if (n.particle === 'rain') {
     ctx.strokeStyle = 'rgba(227,242,253,.4)'; ctx.lineWidth = 2 * S; ctx.beginPath();

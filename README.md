@@ -11,7 +11,7 @@ video and pick an animated template. No login, no server, no upload, no internet
   push, zoom, wipe). Photos get an optional slow-zoom motion.
 - **Lyrics** — write or paste lyrics, or import `.lrc` / `.srt`. *Tap to sync* times each line while the
   song plays. Edit text and timing in the list or drag lyric blocks on the timeline. Export `.lrc` / `.srt`.
-- **Animated templates** — 18 looks: 5 nature templates (Green Leaves, Cherry Blossom, Forest Fireflies, Golden
+- **Animated templates** — 19 looks: Madinah (Masjid an-Nabawi photos with golden light, built in), 5 nature templates (Green Leaves, Cherry Blossom, Forest Fireflies, Golden
   Fields, Gentle Rain) that also take up to 6 photos as a crossfading slideshow, Dear Letter — handwritten words inking in on paper with rose petals, Aurora Karaoke, Neon Nights, Midnight Scroll, Pop Punch, Kinetic
   Type, Typewriter Noir, Cinematic, Caption Box, Word Highlight, Glitch EQ, Ocean Wave, Vinyl Session).
   Each sets an animated background, a lyric animation, fonts and finishing touches; everything can be

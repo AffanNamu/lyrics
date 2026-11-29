@@ -385,8 +385,8 @@ export class Panels {
     const bg = p.background; bg.photos = bg.photos || [];
     const grid = h('div.photo-grid');
     bg.photos.forEach((id, i) => {
-      const m = store.media.get(id); if (!m) return;
-      grid.append(h('div.photo', { style: { backgroundImage: m.thumb ? `url(${m.thumb})` : '' } },
+      const m = store.media.get(id), thumb = m?.thumb || (String(id).startsWith('assets/') ? id : ''); if (!thumb) return;
+      grid.append(h('div.photo', { style: { backgroundImage: `url(${thumb})` } },
         h('button.icon-btn.sm', { title: 'Remove from slideshow', onclick: () => { bg.photos.splice(i, 1); store.commit(); } }, icon('x', 13))));
     });
     if (bg.photos.length < 6) {

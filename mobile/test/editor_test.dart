@@ -67,4 +67,12 @@ void main() {
       expect(lines.any((l) => l.contains('0:00:5')), isTrue, reason: '${n.id} still animating near the end');
     }
   });
+
+  test('Madinah template ships two photos and golden light particles', () {
+    final m = natureOf('madinah')!;
+    expect(m.builtInPhotos, ['assets/templates/madinah_dusk.jpg', 'assets/templates/madinah_day.jpg']);
+    final lines = natureParticlesAss(m, 60000);
+    expect(lines.length, greaterThan(26));
+    expect(lines.first, contains(r'\blur5'));
+  });
 }

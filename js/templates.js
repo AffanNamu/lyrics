@@ -52,6 +52,9 @@ export const TEMPLATES = [
 
 // Nature templates: animated scenes that also take up to 6 photos as a crossfading slideshow (Style → Photo slideshow).
 TEMPLATES.unshift(
+  { id: 'nature-madinah', name: 'Madinah', tag: 'Masjid an-Nabawi photos', background: { type: 'madinah', colors: ['#0b1e4a', '#2a4b8c', '#6b4a2a'],
+      photos: ['assets/templates/madinah_dusk.jpg', 'assets/templates/madinah_day.jpg'], photoDim: 0.25 },
+    style: { fx: 'fade', font: 'Playfair Display', weight: 700, size: 64, color: '#ffffff', accent: '#ffd27a', posY: 0.8, upper: false }, overlay: { vignette: 0.3, grain: 0, letterbox: false, progress: false } },
   { id: 'nature-leaves', name: 'Green Leaves', tag: 'Nature · add photos', background: { type: 'leaves', colors: ['#0f3d22', '#2e7d32', '#0a2614'] },
     style: { fx: 'fade', font: 'Poppins', weight: 800, size: 70, color: '#ffffff', accent: '#b9f6ca', posY: 0.74, upper: false }, overlay: { vignette: 0.3, grain: 0, letterbox: false, progress: false } },
   { id: 'nature-blossom', name: 'Cherry Blossom', tag: 'Nature · add photos', background: { type: 'blossom', colors: ['#fce4ec', '#f2a7c3', '#8e5a7e'] },
@@ -71,7 +74,9 @@ TEMPLATES.push({ id: 'letter', name: 'Dear Letter', tag: 'Handwritten',
 export function applyTemplate(project, id) {
   const t = TEMPLATES.find(x => x.id === id); if (!t) return;
   project.template = id;
-  project.background = { ...structuredClone(t.background), photos: project.background?.photos || [], photoDim: project.background?.photoDim ?? 0.3 };
+  // Keep the user's own photos; templates with built-in photos (Madinah) fill an empty slideshow.
+  const own = project.background?.photos || [];
+  project.background = { ...structuredClone(t.background), photos: own.length ? own : (t.background.photos || []), photoDim: own.length ? (project.background?.photoDim ?? 0.3) : (t.background.photoDim ?? 0.3) };
   project.style = structuredClone(t.style);
   project.overlay = { titleMode: '', ...structuredClone(t.overlay), title: project.overlay?.title || (id === 'letter' ? 'dear friend,' : ''), artist: project.overlay?.artist || '' };
 }

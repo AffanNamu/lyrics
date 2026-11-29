@@ -104,7 +104,10 @@ export class Player {
   }
   _image(id) {
     let im = this.images.get(id);
-    if (!im) { const m = store.media.get(id); if (!m) return null; im = new Image(); im.onload = () => this.invalidate(); im.src = mediaUrl(m); this.images.set(id, im); }
+    if (!im) {
+      const m = store.media.get(id), url = m ? mediaUrl(m) : String(id).startsWith('assets/') ? id : null;   // built-in template photos are app files
+      if (!url) return null; im = new Image(); im.onload = () => this.invalidate(); im.src = url; this.images.set(id, im);
+    }
     return im;
   }
   getPhoto = (id) => { const im = this._image(id); return im?.complete && im.naturalWidth ? { img: im, w: im.naturalWidth, h: im.naturalHeight } : null; };

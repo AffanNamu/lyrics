@@ -31,6 +31,9 @@ abstract class StudioServices {
   Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress});
   Future<({int durationMs, bool hasAudio})> probe(String path);
   Future<String?> thumbnail(String path, int atMs);
+
+  /// Copies bundled template photos into app storage (once) and returns their file paths.
+  Future<List<String>> copyAssets(List<String> assetPaths);
 }
 
 class DeviceServices implements StudioServices {
@@ -176,6 +179,17 @@ class DeviceServices implements StudioServices {
     final secs = double.tryParse(info?.getDuration() ?? '') ?? 0;
     final audio = (info?.getStreams() ?? const []).any((s) => s.getType() == 'audio');
     return (durationMs: (secs * 1000).round(), hasAudio: audio);
+  }
+
+  @override
+  Future<List<String>> copyAssets(List<String> assetPaths) async {
+    final dir = await _dir('templates'), out = <String>[];
+    for (final a in assetPaths) {
+      final f = File('${dir.path}/${a.split('/').last}');
+      if (!f.existsSync()) await f.writeAsBytes((await rootBundle.load(a)).buffer.asUint8List());
+      out.add(f.path);
+    }
+    return out;
   }
 
   @override

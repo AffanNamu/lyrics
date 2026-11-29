@@ -46,6 +46,8 @@ class FakeServices implements StudioServices {
   @override
   Future<String?> thumbnail(String path, int atMs) async => null;
   @override
+  Future<List<String>> copyAssets(List<String> assetPaths) async => [for (final a in assetPaths) '/fake/templates/${a.split('/').last}'];
+  @override
   Future<DetectionResult> detect(Project p, {void Function(double)? onProgress, bool Function()? cancelled}) async {
     onProgress?.call(0.5);
     return next;
@@ -363,5 +365,18 @@ void main() {
     await settle(tester);
     expect(find.text('My song'), findsWidgets);
     expect(find.text('CLIP video'), findsOneWidget);
+  });
+
+  testWidgets('Madinah template comes with its two photos in the slideshow', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: FakeServices()));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('tpl-madinah')), 200, scrollable: find.byType(Scrollable).at(1));
+    await tester.tap(find.byKey(const Key('tpl-madinah')));
+    await settle(tester);
+    await reveal(tester, find.textContaining('Photo slideshow'));
+    expect(find.textContaining('Photo slideshow (2/6)'), findsOneWidget);
   });
 }

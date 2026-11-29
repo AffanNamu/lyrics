@@ -131,7 +131,12 @@ export async function exportProject(project, media, opts, hooks = {}) {
   }
   cancelled();
 
-  for (const id of project.background?.photos || []) { const m = media.get(id); if (m && !images.has(m.id)) images.set(m.id, await loadImage(m)); }
+  for (const id of project.background?.photos || []) {
+    if (images.has(id)) continue;
+    const m = media.get(id);
+    if (m) images.set(id, await loadImage(m));
+    else if (String(id).startsWith('assets/')) images.set(id, await new Promise((res, rej) => { const im = new Image(); im.onload = () => res({ img: im, w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => rej(new Error('Missing template photo ' + id)); im.src = id; }));
+  }
   const getPhoto = id => images.get(id) || null;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d', { alpha: false }), renderer = new Renderer();

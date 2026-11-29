@@ -20,6 +20,8 @@ Offline lyric-video studio for Android. No account, no network needed.
 - **Automatic vocal-start detection** on the phone (`lib/vocal_detector.dart`, same model and rule as the browser;
   decoded with FFmpegKit, analysed in background isolates). Shows a confidence level; only applied when you accept.
 - **Live preview** that shows exactly the cue the video will show at the current playback position.
+- **Madinah template**: two built-in photos of Masjid an-Nabawi crossfading with drifting golden light and
+  gold-white serif lyrics (works offline; add your own photos too).
 - **Nature templates** (Green Leaves, Cherry Blossom, Forest Fireflies, Golden Fields, Gentle Rain): animated
   scenes; add up to 6 photos and they crossfade with a slow pan behind the lyrics, in the preview and the MP4.
 - **Style:** 5 lyric animations (clean fade, karaoke fill, pop bounce, caption box, handwritten ink), 8 bundled fonts, size,

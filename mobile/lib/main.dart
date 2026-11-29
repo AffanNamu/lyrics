@@ -225,6 +225,18 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     _restore(redo.removeLast());
   }
 
+  /// Applies a theme; templates with bundled photos (e.g. Madinah) fill an empty slideshow with them.
+  Future<void> _useTheme(String id) async {
+    final p = current!;
+    applyTheme(p, id);
+    final n = natureOf(id);
+    if (n != null && n.builtInPhotos.isNotEmpty && p.photos.isEmpty) {
+      p.photos = await svc.copyAssets(n.builtInPhotos);
+      p.backgroundDim = 0.25;
+    }
+    commit();
+  }
+
   /// Home screen asked for a new lyric project (optionally with a template).
   Future<void> _handoff() async {
     final req = AppController.instance.pendingLyricTemplate;
@@ -232,8 +244,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     AppController.instance.pendingLyricTemplate = null;
     await _new();
     if (req.isNotEmpty) {
-      applyTheme(current!, req);
-      commit();
+      await _useTheme(req);
     }
     if (mounted) setState(() => tab = req.isNotEmpty && natureOf(req) != null ? 2 : 1);
   }
@@ -1085,8 +1096,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
       ...allThemes.map((t) => GestureDetector(
           onTap: () async {
             if (current == null) await _new();
-            applyTheme(current!, t.id);
-            commit();
+            await _useTheme(t.id);
           },
           child: Container(
               margin: const EdgeInsets.only(bottom: 13),

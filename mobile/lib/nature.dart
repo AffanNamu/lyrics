@@ -6,13 +6,19 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 class NatureTheme {
-  const NatureTheme(this.id, this.name, this.description, this.sky, this.particle, this.style);
+  const NatureTheme(this.id, this.name, this.description, this.sky, this.particle, this.style, {this.builtInPhotos = const []});
   final String id, name, description, particle;
+
+  /// Photos bundled with the template (asset paths); copied into the project when the template is chosen.
+  final List<String> builtInPhotos;
   final List<Color> sky; // top, middle, bottom
   final ({String fx, String font, int color, int accent, double posY, double size}) style;
 }
 
 const natureThemes = [
+  NatureTheme('madinah', 'Madinah', 'Masjid an-Nabawi photos with golden light', [Color(0xFF0B1E4A), Color(0xFF2A4B8C), Color(0xFF6B4A2A)], 'glow',
+      (fx: 'fade', font: 'Playfair Display', color: 0xFFFFFFFF, accent: 0xFFFFD27A, posY: 0.8, size: 64),
+      builtInPhotos: ['assets/templates/madinah_dusk.jpg', 'assets/templates/madinah_day.jpg']),
   NatureTheme('leaves', 'Green Leaves', 'Fresh leaves drifting down', [Color(0xFF0F3D22), Color(0xFF2E7D32), Color(0xFF0A2614)], 'leaf',
       (fx: 'fade', font: 'Poppins', color: 0xFFFFFFFF, accent: 0xFFB9F6CA, posY: 0.74, size: 70)),
   NatureTheme('blossom', 'Cherry Blossom', 'Soft pink petals in spring light', [Color(0xFFFCE4EC), Color(0xFFF2A7C3), Color(0xFF8E5A7E)], 'blossom',
@@ -103,6 +109,15 @@ void paintNatureParticles(Canvas c, Size s, NatureTheme n, double t) {
         final x = w * (_rnd(i + 0.8) - 0.1) + ph * w * 0.35, y = h * (1.05 - ph * 1.1) + math.sin(t + i) * 30 * k;
         c.drawCircle(Offset(x, y), (3 + 3 * _rnd(i)) * k, Paint()..color = const Color(0xE6FFFFFF)..maskFilter = MaskFilter.blur(BlurStyle.normal, 2.5 * k));
       }
+    case 'glow':
+      // Warm light motes rising slowly, like lantern light.
+      for (var i = 0; i < 26; i++) {
+        final dur = 12 + 8 * _rnd(i + 0.4), ph = ((t + dur * _rnd(i)) % dur) / dur;
+        final x = w * _rnd(i + 0.8) + math.sin(t * 0.5 + i) * 30 * k, y = h * (1.05 - ph * 1.1);
+        final a = (math.sin(ph * math.pi) * (0.55 + 0.45 * math.sin(t * 2 + i))).clamp(0.0, 1.0);
+        c.drawCircle(Offset(x, y), (10 + 8 * _rnd(i)) * k, Paint()..color = Color.fromRGBO(255, 214, 130, 0.35 * a)..maskFilter = MaskFilter.blur(BlurStyle.normal, 9 * k));
+        c.drawCircle(Offset(x, y), (2 + 2 * _rnd(i + 0.2)) * k, Paint()..color = Color.fromRGBO(255, 240, 200, a));
+      }
     case 'rain':
       final p = Paint()
         ..color = const Color(0x66E3F2FD)
@@ -162,6 +177,17 @@ List<String> natureParticlesAss(NatureTheme n, int durMs) {
           final x0 = (1080 * (0.08 + 0.84 * _rnd(i * 13 + j))).round(), y0 = (1920 * (0.15 + 0.75 * _rnd(i * 7 + j + 0.5))).round();
           final x1 = x0 + ((_rnd(i + j + 0.3) - 0.5) * 220).round(), y1 = y0 + ((_rnd(i + j + 0.9) - 0.5) * 260).round();
           ev(a, e, '\\an5\\move($x0,$y0,$x1,$y1)\\1c&HB4FFE6&\\blur6\\fad(1500,1500)', 'm -9 0 b -9 -12 9 -12 9 0 b 9 12 -9 12 -9 0');
+        }
+      }
+    case 'glow':
+      for (var i = 0; i < 26; i++) {
+        final life = ((12 + 8 * _rnd(i + 0.4)) * 1000).round();
+        for (var s = -(life * _rnd(i)).round(); s < durMs; s += life) {
+          final a = math.max(0, s), e = math.min(durMs, s + life);
+          final x0 = (1080 * _rnd(i + 0.8)).round(), x1 = x0 + ((_rnd(i + 0.1) - 0.5) * 120).round();
+          final y0 = (1920 * (1.05 - 1.1 * (a - s) / life)).round(), y1 = (1920 * (1.05 - 1.1 * (e - s) / life)).round();
+          final r = (6 + 5 * _rnd(i)).round();
+          ev(a, e, '\\an5\\move($x0,$y0,$x1,$y1)\\1c&H82D6FF&\\blur5\\fad(${(e - a) ~/ 3},${(e - a) ~/ 3})', 'm -$r 0 b -$r -$r $r -$r $r 0 b $r $r -$r $r -$r 0');
         }
       }
     case 'seed':
