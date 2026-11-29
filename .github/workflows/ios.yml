@@ -134,6 +134,9 @@ jobs:
           pb CFBundleDisplayName string "$DISPLAY_NAME"
           pb NSPhotoLibraryUsageDescription string "LYRICS Studio uses your photos and videos to make lyric videos and edits on this iPhone. Nothing is uploaded."
           pb NSPhotoLibraryAddUsageDescription string "LYRICS Studio saves the videos you create to your photo library when you ask it to."
+          # FFmpegKit contains camera/microphone capture code; Apple rejects the build after upload (ITMS-90683) without these.
+          pb NSCameraUsageDescription string "LYRICS Studio does not record with your camera. This permission is only listed because the video engine supports it; it is never requested."
+          pb NSMicrophoneUsageDescription string "LYRICS Studio does not record with your microphone. This permission is only listed because the video engine supports it; it is never requested."
           pb NSAppleMusicUsageDescription string "LYRICS Studio lets you pick a song from your device to use in your lyric video. Nothing is uploaded."
           pb ITSAppUsesNonExemptEncryption bool false
           pb UIFileSharingEnabled bool true
@@ -194,7 +197,7 @@ jobs:
         run: |
           set -euo pipefail
           P=ios/Runner/Info.plist; fail=0
-          for k in NSPhotoLibraryUsageDescription NSPhotoLibraryAddUsageDescription NSAppleMusicUsageDescription; do
+          for k in NSCameraUsageDescription NSMicrophoneUsageDescription NSPhotoLibraryUsageDescription NSPhotoLibraryAddUsageDescription NSAppleMusicUsageDescription; do
             [ -n "$(/usr/libexec/PlistBuddy -c "Print :$k" "$P" 2>/dev/null || true)" ] || { echo "::error::$k missing"; fail=1; }
           done
           [ "$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$P")" = "false" ] || { echo "::error::ITSAppUsesNonExemptEncryption must be false"; fail=1; }
@@ -299,6 +302,44 @@ jobs:
           xcrun altool --upload-app --type ios --file "$IPA" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" --verbose
           echo "✅ Uploaded to App Store Connect — it appears in TestFlight after Apple finishes processing (usually 5–30 minutes)."
 
+      - name: Ask Apple whether it accepted the build
+        id: processing
+        if: steps.upload.outcome == 'success'
+        timeout-minutes: 45
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || python3 -m pip install --quiet pyjwt cryptography
+          KEY_ID=$(printf '%s' "$ASC_API_KEY_ID" | tr -d '[:space:]') ISSUER=$(printf '%s' "$ASC_API_ISSUER_ID" | tr -d '[:space:]') python3 - <<'PY'
+          import os, time, json, urllib.request, urllib.parse, jwt
+          kid, iss, bid, num = os.environ["KEY_ID"], os.environ["ISSUER"], os.environ["BUNDLE_ID"], os.environ["BUILD_NUMBER"]
+          key = open(os.path.expanduser(f"~/private_keys/AuthKey_{kid}.p8")).read()
+          def get(path):
+              tok = jwt.encode({"iss": iss, "iat": int(time.time()), "exp": int(time.time()) + 1100, "aud": "appstoreconnect-v1"}, key, algorithm="ES256", headers={"kid": kid})
+              req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/" + path, headers={"Authorization": "Bearer " + tok})
+              return json.load(urllib.request.urlopen(req, timeout=60))
+          apps = get("apps?" + urllib.parse.urlencode({"filter[bundleId]": bid}))["data"]
+          if not apps:
+              print(f"::error::App Store Connect has no app with bundle ID {bid}. Create it under Apps → + → New App with exactly this bundle ID."); raise SystemExit(1)
+          app = apps[0]["id"]; print("App Store Connect app:", apps[0]["attributes"].get("name"), app)
+          deadline = time.time() + 40 * 60; state = None
+          while time.time() < deadline:
+              q = urllib.parse.urlencode({"filter[app]": app, "filter[version]": num, "fields[builds]": "version,processingState,expired,uploadedDate"})
+              data = get("builds?" + q)["data"]
+              state = data[0]["attributes"]["processingState"] if data else "NOT_VISIBLE_YET"
+              print(time.strftime("%H:%M:%S"), "build", num, "→", state, flush=True)
+              if state in ("VALID", "INVALID", "FAILED"): break
+              time.sleep(60)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f: f.write(f"state={state}\n")
+          if state == "VALID":
+              print(f"✅ Apple accepted build {num}. It is in TestFlight → iOS Builds; add it to your tester group (or turn on Automatic Distribution).")
+          elif state in ("INVALID", "FAILED"):
+              print(f"::error::Apple REJECTED build {num} after processing ({state}). Apple emailed the account holder the exact reason (ITMS-xxxxx)."); raise SystemExit(1)
+          else:
+              print(f"::warning::Build {num} is still {state} after 40 minutes. Check TestFlight → iOS Builds later.")
+          PY
+
       - name: Stop — App Store Connect API key secrets missing
         if: env.HAS_CERT == 'true' && (env.ASC_API_KEY_ID == '' || env.ASC_API_ISSUER_ID == '' || env.ASC_API_KEY_P8_B64 == '')
         run: |
@@ -308,7 +349,11 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          if [ "${{ steps.upload.outcome }}" = "success" ]; then
+          if [ "${{ steps.processing.outputs.state }}" = "VALID" ]; then
+            MSG="✅ Build ${{ github.run_number }} was accepted by Apple and is in TestFlight → iOS Builds."
+          elif [ "${{ steps.processing.outcome }}" = "failure" ]; then
+            MSG="❌ Build ${{ github.run_number }} was uploaded but Apple did not accept it — see the 'Ask Apple' step and Apple's email."
+          elif [ "${{ steps.upload.outcome }}" = "success" ]; then
             MSG="✅ Build ${{ github.run_number }} was uploaded to App Store Connect. It appears in TestFlight after Apple finishes processing (usually 5–30 minutes)."
           elif [ "$HAS_CERT" != "true" ]; then
             MSG="ℹ️ Signing secrets not set — compiled only, nothing sent to TestFlight."
