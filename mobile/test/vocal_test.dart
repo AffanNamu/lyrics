@@ -1,3 +1,4 @@
+import 'dart:async';
 // Vocal detector: model numerics against the shared test vector, and the onset rule on real song curves.
 import 'dart:convert';
 import 'dart:io';
@@ -57,4 +58,20 @@ void main() {
     final r = await analyzeVocalStart(File('assets/models/vocal-yamnet-int8.bin').readAsBytesSync(), x, workers: 2);
     expect(r.toJson()['vocalStartMs'], detectOnset(single).vocalStartMs);
   });
+
+  test('progress/cancel callbacks that hold a Timer do not break the background analysis (iPhone crash)', () async {
+    // The screen passes closures that reference its State, which owns a preview Timer; Timers cannot be sent to isolates.
+    final screen = _FakeScreen()..preview = Timer(const Duration(hours: 1), () {});
+    addTearDown(() => screen.preview?.cancel());
+    final r = await analyzeVocalStart(File('assets/models/vocal-yamnet-int8.bin').readAsBytesSync(), signal(), workers: 2,
+        onProgress: (f) => screen.progress = f, cancelled: () => screen.cancel);
+    expect(r.analyzedMs, greaterThan(0));
+    expect(screen.progress, 1);
+  });
+}
+
+class _FakeScreen {
+  Timer? preview;
+  double progress = 0;
+  bool cancel = false;
 }

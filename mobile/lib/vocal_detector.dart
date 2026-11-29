@@ -384,9 +384,14 @@ void _workerEntry(List<Object> args) {
   port.send(out);
 }
 
+// Top-level on purpose: a closure created inside analyzeVocalStart would carry that function's whole context
+// (including the UI's onProgress/cancelled callbacks and, through them, the screen State with its Timer) into
+// Isolate.run, which fails with "object is unsendable". This closure only captures [mono].
+Future<Float32List> _logMelInBackground(Float32List mono) => Isolate.run(() => logMel(mono));
+
 /// Analyzes mono 16 kHz audio with [workers] long-lived isolates (the model is loaded once per isolate).
 Future<DetectionResult> analyzeVocalStart(Uint8List modelBytes, Float32List mono, {int workers = 3, void Function(double)? onProgress, bool Function()? cancelled}) async {
-  final mel = await Isolate.run(() => logMel(mono));
+  final mel = await _logMelInBackground(mono);
   final count = patchCount(mel.length ~/ _mels);
   if (count == 0) return detectOnset(const []);
   final raw = List<double>.filled(count, 0);
