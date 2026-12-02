@@ -23,7 +23,7 @@ class FakeServices implements StudioServices {
   EditorProject? editorRendered;
   List<String> nextPicks = ['/fake/editor/clip1.mp4', '/fake/editor/photo1.jpg'];
   @override
-  Future<String?> pickAndCopy(FileType type, String folder, String baseName, {bool fromFiles = false}) async => '/fake/$folder/$baseName.mp3';
+  Future<String?> pickAndCopy(FileType type, String folder, String baseName, {bool fromFiles = false}) async => '/fake/$folder/$baseName.${type == FileType.image ? 'jpg' : 'mp3'}';
   @override
   Future<String?> pickTextFile() async => '[00:12.00]From file\n[00:14.50]Second';
   @override
@@ -253,6 +253,38 @@ void main() {
     final starts = RegExp(r'Dialogue: 1,([0-9:.]+),[^,]+,Lyric').allMatches(svc.renderedAss!).map((m) => m.group(1)).toList();
     expect(starts, ['0:00:19.85', '0:00:23.35', '0:00:26.85']);
     expect(find.textContaining('Export failed'), findsOneWidget);
+  });
+
+  testWidgets('a picture on one lyric line shows only while that line is on screen and goes to the export', (tester) async {
+    final (fake, svc) = await openStudio(tester);
+    await reveal(tester, find.byKey(const Key('tapStart')));
+    await tester.tap(find.byKey(const Key('tapStart')));
+    await tester.pump(const Duration(milliseconds: 100));
+    fake.advance(const Duration(seconds: 20));
+    await tester.tap(find.byKey(const Key('tapButton')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('syncDone')));
+    await settle(tester);
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    await settle(tester);
+    Finder keyed(String prefix) => find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith(prefix));
+    final second = find.descendant(of: find.ancestor(of: find.text('Second line'), matching: find.byType(ListTile)), matching: keyed('lineImage-'));
+    await reveal(tester, second);
+    expect(keyed('lineImage-'), findsWidgets, reason: 'every line offers an optional picture');
+    await tester.tap(second); // "Second line" (23.35 s – 26.85 s)
+    await settle(tester);
+    await seekTo(tester, fake, 21000);
+    expect(keyed('lineImageShown-'), findsNothing, reason: 'first line has no picture');
+    await seekTo(tester, fake, 24000);
+    expect(keyed('lineImageShown-'), findsOneWidget);
+    expect(inPreview('Second line'), findsOneWidget, reason: 'the words stay on top of the picture');
+    await seekTo(tester, fake, 28000);
+    expect(keyed('lineImageShown-'), findsNothing, reason: 'third line has no picture');
+    await reveal(tester, find.byKey(const Key('render')));
+    await tester.tap(find.byKey(const Key('render')));
+    await settle(tester);
+    final lines = svc.rendered!.lines.where((l) => l.hasText).toList();
+    expect(lines.map((l) => l.image), [null, startsWith('/fake/images/line_'), null]);
   });
 
   testWidgets('projects survive an app restart with their timing', (tester) async {

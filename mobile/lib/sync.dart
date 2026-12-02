@@ -7,9 +7,12 @@ const int provisionalSpacingMs = 3500;
 const int minLineMs = 200;
 
 class LyricLine {
-  LyricLine({required this.id, required this.text, this.startMs, this.endMs});
+  LyricLine({required this.id, required this.text, this.startMs, this.endMs, this.image});
   final String id;
   String text;
+
+  /// Optional picture shown behind this line while it is on screen (file path in app storage).
+  String? image;
 
   /// When the line appears. `null` = not synced yet. `0` is a real time.
   int? startMs;
@@ -20,14 +23,15 @@ class LyricLine {
   bool get synced => startMs != null && startMs! >= 0;
   bool get hasText => text.trim().isNotEmpty;
 
-  Map<String, dynamic> toJson() => {'id': id, 'text': text, 'startMs': startMs, 'endMs': endMs};
+  Map<String, dynamic> toJson() => {'id': id, 'text': text, 'startMs': startMs, 'endMs': endMs, if (image != null) 'image': image};
   factory LyricLine.fromJson(Map<String, dynamic> j) => LyricLine(
         id: (j['id'] ?? '').toString(),
         text: (j['text'] ?? '').toString(),
         startMs: (j['startMs'] as num?)?.toInt(),
         endMs: (j['endMs'] as num?)?.toInt(),
+        image: j['image'] is String && (j['image'] as String).isNotEmpty ? j['image'] as String : null,
       );
-  LyricLine copy() => LyricLine(id: id, text: text, startMs: startMs, endMs: endMs);
+  LyricLine copy() => LyricLine(id: id, text: text, startMs: startMs, endMs: endMs, image: image);
 }
 
 class Cue {

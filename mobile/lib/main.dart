@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'export_ass.dart' show hiddenLineCount;
 import 'letter_scene.dart';
 import 'library.dart';
+import 'line_images.dart';
 import 'pick_source.dart';
 import 'nature.dart';
 import 'videos_screen.dart';
@@ -853,11 +854,35 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
                     decoration: BoxDecoration(color: active ? lime : panel2, borderRadius: BorderRadius.circular(8)),
                     child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: active ? Colors.black : (l.synced ? Colors.white : Colors.white38), fontStyle: l.synced ? FontStyle.normal : FontStyle.italic))),
                 title: Text(l.text, maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: IconButton(tooltip: 'Replay this line', icon: const Icon(Icons.play_arrow, size: 20), onPressed: c == null ? null : () => _previewAt(c.startMs, leadMs: 1500)),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  InkWell(
+                    key: Key('lineImage-${l.id}'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => l.image == null ? _pickLineImage(l) : _editLine(p, l),
+                    child: Tooltip(
+                      message: l.image == null ? 'Add a picture to this line' : 'Picture for this line',
+                      child: l.image != null && File(l.image!).existsSync()
+                          ? ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.file(File(l.image!), width: 34, height: 34, fit: BoxFit.cover, cacheWidth: 102))
+                          : const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.add_photo_alternate_outlined, size: 22, color: Colors.white54)),
+                    ),
+                  ),
+                  IconButton(tooltip: 'Replay this line', icon: const Icon(Icons.play_arrow, size: 20), onPressed: c == null ? null : () => _previewAt(c.startMs, leadMs: 1500)),
+                ]),
                 onTap: () => _editLine(p, l),
               );
             }),
     ];
+  }
+
+  /// Optional picture for one lyric line (shown behind the words while that line is on screen).
+  Future<bool> _pickLineImage(LyricLine l) async {
+    final files = await chooseFromFiles(context, PickKind.images);
+    if (files == null || !mounted) return false;
+    final path = await svc.pickAndCopy(FileType.image, 'images', 'line_${l.id}', fromFiles: files);
+    if (path == null) return false;
+    l.image = path;
+    commit();
+    return true;
   }
 
   Future<void> _editLine(Project p, LyricLine l) async {
@@ -893,6 +918,30 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
                     Text(cue == null ? '—' : '${fmtMs(cue.endMs)}${l.endMs == null ? ' (next line)' : ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
                     if (l.synced && cue != null) IconButton(onPressed: () => change(() => l.endMs = cue.endMs + 250), icon: const Icon(Icons.add)),
                   ]),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    if (l.image != null && File(l.image!).existsSync())
+                      Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(l.image!), width: 56, height: 56, fit: BoxFit.cover, cacheWidth: 168))),
+                    Expanded(
+                        child: Text(l.image == null ? 'Picture for this line (optional)' : 'Shown behind this line while it is sung',
+                            style: const TextStyle(color: Colors.white60))),
+                    TextButton.icon(
+                        key: const Key('sheetLineImage'),
+                        onPressed: () async {
+                          if (await _pickLineImage(l)) set(() {});
+                        },
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        label: Text(l.image == null ? 'Add picture' : 'Change')),
+                    if (l.image != null)
+                      IconButton(
+                          key: const Key('removeLineImage'),
+                          tooltip: 'Remove picture',
+                          onPressed: () => change(() => l.image = null),
+                          icon: const Icon(Icons.close, color: Colors.white54)),
+                  ]),
+                  const SizedBox(height: 6),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     FilledButton.tonalIcon(
                         onPressed: () => change(() {
@@ -1220,6 +1269,21 @@ class LyricPreview extends StatelessWidget {
           Stack(fit: StackFit.expand, children: [Image.file(File(img), fit: BoxFit.cover), ColoredBox(color: Colors.black.withValues(alpha: p.backgroundDim))])
         else
           ThemeMotion(theme: theme),
+        if (tMs != null)
+          for (final w in lineImageWindows(p))
+            if (w.opacityAt(tMs!) > 0)
+              Opacity(
+                  key: ValueKey('lineImageShown-${w.lineId}'),
+                  opacity: w.opacityAt(tMs!),
+                  child: Stack(fit: StackFit.expand, children: [
+                    Transform.scale(
+                        scale: 1.05,
+                        child: FractionalTranslation(
+                            translation: Offset(0.025 - 0.05 * w.progressAt(tMs!), 0.025 - 0.05 * w.progressAt(tMs!)),
+                            child: Image.file(File(w.path), fit: BoxFit.cover, width: double.infinity, height: double.infinity, gaplessPlayback: true,
+                                errorBuilder: (_, __, ___) => const SizedBox()))),
+                    const ColoredBox(color: Color.fromRGBO(0, 0, 0, lineImageDim)),
+                  ])),
         if (p.theme == 'letter' && img == null && st.header.trim().isNotEmpty)
           Builder(builder: (_) {
             final paper = paperRect(Size(box.maxWidth, box.maxHeight));

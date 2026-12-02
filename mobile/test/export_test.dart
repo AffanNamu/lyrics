@@ -1,6 +1,7 @@
 // The MP4 subtitle track must carry exactly the resolved cue windows the preview shows.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyrics_studio/export_ass.dart';
+import 'package:lyrics_studio/line_images.dart';
 import 'package:lyrics_studio/project.dart';
 import 'package:lyrics_studio/sync.dart';
 
@@ -68,5 +69,47 @@ void main() {
     final graph = a[a.indexOf('-filter_complex') + 1];
     expect(a, contains('/r/letter_bg.png'));
     expect(graph, isNot(contains('sin(t')), reason: 'the paper must not drift away from the text');
+  });
+
+  test('line pictures: shown for their line (plus a fade), saved with the project', () {
+    final p = longIntro();
+    p.lines[0].image = '/img/first.jpg';
+    p.lines[2].image = '/img/break.jpg';
+    final w = lineImageWindows(p);
+    final cues = {for (final c in p.resolve().cues) c.id: c};
+    expect(w.map((x) => [x.lineId, x.startMs, x.endMs]).toList(), [
+      ['a', cues['a']!.startMs, cues['a']!.endMs + lineImageFadeMs],
+      ['c', 50000, 53000 + lineImageFadeMs],
+    ]);
+    expect(w[1].opacityAt(49999), 0);
+    expect(w[1].opacityAt(50200), closeTo(0.5, 0.01));
+    expect(w[1].opacityAt(51000), 1);
+    expect(w[1].opacityAt(53400), 0);
+    final back = Project.fromJson(p.toJson());
+    expect(back.lines.map((l) => l.image).toList(), ['/img/first.jpg', null, '/img/break.jpg', null]);
+    expect(p.lines[1].toJson().containsKey('image'), isFalse, reason: 'lines without a picture keep the old format');
+  });
+  test('FFmpeg: line pictures overlay the background under the lyrics; audio input index follows them', () {
+    lineImageExists = (_) => true;
+    for (final photos in [<String>[], ['/s/1.jpg', '/s/2.jpg']]) {
+      final p = longIntro()..photos = photos;
+      p.lines[2].image = '/img/break.jpg';
+      final a = ffmpegArgs(p: p, assPath: '/r/c.ass', fontsDir: '/r/fonts', output: '/o.mp4', durationMs: 120000, bgHex: '0x000000', accentHex: '0xffffff');
+      final graph = a[a.indexOf('-filter_complex') + 1];
+      final inputs = [for (var i = 0; i < a.length; i++) if (a[i] == '-i') a[i + 1]];
+      final pic = inputs.indexOf('/img/break.jpg');
+      expect(pic, greaterThanOrEqualTo(0));
+      expect(inputs.last, '/a.mp3');
+      expect(a[a.indexOf('-map', a.indexOf('-map') + 1) + 1], '${inputs.length - 1}:a:0');
+      expect(graph, contains('[$pic:v]scale='));
+      expect(graph, contains("enable='between(t,50.000,53.400)'"));
+      expect(graph, contains('setpts=PTS+50.000/TB'));
+      expect(graph.indexOf('overlay'), lessThan(graph.indexOf('ass=filename')), reason: 'lyrics are drawn on top of the picture');
+      expect(graph, isNot(contains('@TAIL@')));
+    }
+    lineImageExists = (_) => false;
+    final p = longIntro()..lines[2].image = '/gone.jpg';
+    final a = ffmpegArgs(p: p, assPath: '/r/c.ass', fontsDir: '/r/fonts', output: '/o.mp4', durationMs: 120000, bgHex: '0x000000', accentHex: '0xffffff');
+    expect(a, isNot(contains('/gone.jpg')), reason: 'a deleted picture never breaks the export');
   });
 }

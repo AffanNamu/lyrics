@@ -1,8 +1,10 @@
 // Builds the subtitle (ASS) track and FFmpeg arguments for the MP4 export. The dialogue windows are exactly the
 // resolved cues from sync.dart — the same windows the live preview shows (ASS resolution: 10 ms).
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show Size;
 import 'letter_scene.dart';
+import 'line_images.dart';
 import 'nature.dart';
 import 'project.dart';
 import 'sync.dart';
@@ -121,6 +123,9 @@ void _letterLayers(StringBuffer b, Project p) {
 String _fx(String path) => path.replaceAll(r'\', '/').replaceAll(':', r'\:').replaceAll("'", r"\'");
 
 /// FFmpeg arguments (no shell quoting involved) for a 1080x1920 30 fps MP4.
+/// Whether a line picture can be read (overridable in tests).
+bool Function(String path) lineImageExists = (path) => File(path).existsSync();
+
 List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, required String assPath, required String fontsDir, required String output, required int durationMs, required String bgHex, required String accentHex}) {
   final secs = (durationMs / 1000).toStringAsFixed(2);
   final subs = "ass=filename='${_fx(assPath)}':fontsdir='${_fx(fontsDir)}'";
@@ -132,25 +137,45 @@ List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, 
     // Photo slideshow (crossfades + slow pan), dimmed for legibility, then particles and lyrics.
     final g = slideshowGraph(p.photos, durationMs);
     inputs.addAll(g.inputs);
-    video = '${g.filter};[bg]drawbox=x=0:y=0:w=iw:h=ih:color=black@$dim:t=fill,$subs,format=yuv420p[v]';
+    video = '${g.filter};[bg]drawbox=x=0:y=0:w=iw:h=ih:color=black@$dim:t=fill,@TAIL@';
   } else if (p.backgroundImage == null && sceneBg != null) {
     inputs.addAll(['-loop', '1', '-framerate', '30', '-i', sceneBg]);
-    video = "[0:v]scale=1188:2112,crop=1080:1920:x='54+54*sin(t/9)':y='96+60*sin(t/11)',$subs,format=yuv420p[v]";
+    video = "[0:v]scale=1188:2112,crop=1080:1920:x='54+54*sin(t/9)':y='96+60*sin(t/11)',@TAIL@";
   } else if (p.backgroundImage == null && letterBg != null) {
     // Letter scene: a still paper-on-wood image; it must not drift, so the text stays on the paper.
     inputs.addAll(['-loop', '1', '-framerate', '30', '-i', letterBg]);
-    video = '[0:v]scale=1080:1920,$subs,format=yuv420p[v]';
+    video = '[0:v]scale=1080:1920,@TAIL@';
   } else if (img != null) {
     inputs.addAll(['-loop', '1', '-framerate', '30', '-i', img]);
     // Slight overscan with a slow drift, then dim for legibility.
     video = "[0:v]scale=1188:2112:force_original_aspect_ratio=increase,crop=1188:2112,"
-        "crop=1080:1920:x='54+54*sin(t/6)':y='96+96*sin(t/8)',drawbox=x=0:y=0:w=iw:h=ih:color=black@$dim:t=fill,$subs,format=yuv420p[v]";
+        "crop=1080:1920:x='54+54*sin(t/6)':y='96+96*sin(t/8)',drawbox=x=0:y=0:w=iw:h=ih:color=black@$dim:t=fill,@TAIL@";
   } else {
     inputs.addAll(['-f', 'lavfi', '-i', 'color=c=$bgHex:s=1080x1920:r=30:d=$secs']);
     video = "[0:v]drawbox=x='mod(t*78,1080)-220':y='mod(t*34,1920)-180':w=520:h=520:color=$accentHex@0.34:t=fill,"
-        "drawbox=x='mod(t*39+500,1080)-160':y='mod(t*23+800,1920)-160':w=320:h=320:color=$bgHex@0.42:t=fill,$subs,format=yuv420p[v]";
+        "drawbox=x='mod(t*39+500,1080)-160':y='mod(t*23+800,1920)-160':w=320:h=320:color=$bgHex@0.42:t=fill,@TAIL@";
   }
-  final audioIndex = p.photos.isNotEmpty ? slideshowGraph(p.photos, durationMs).count : 1;
+  // Per-line pictures go over the background and under the lyrics.
+  var tail = '$subs,format=yuv420p[v]';
+  final pics = lineImageWindows(p, durationMs: durationMs, exists: lineImageExists);
+  if (pics.isNotEmpty) {
+    final g = StringBuffer('format=yuv420p[li_b0]');
+    var index = inputs.where((a) => a == '-i').length;
+    for (var k = 0; k < pics.length; k++) {
+      final w = pics[k], len = (w.lengthMs / 1000).toStringAsFixed(3), st = (w.startMs / 1000).toStringAsFixed(3), en = (w.endMs / 1000).toStringAsFixed(3);
+      final fade = (lineImageFadeMs / 1000).toStringAsFixed(3), out = ((w.lengthMs - lineImageFadeMs) / 1000).toStringAsFixed(3);
+      inputs.addAll(['-loop', '1', '-framerate', '30', '-t', len, '-i', w.path]);
+      g.write(";[$index:v]scale=1134:2016:force_original_aspect_ratio=increase,crop=1134:2016,"
+          "crop=1080:1920:x='54*t/$len':y='96*t/$len',setsar=1,drawbox=x=0:y=0:w=iw:h=ih:color=black@$lineImageDim:t=fill,"
+          "format=yuva420p,fade=t=in:st=0:d=$fade:alpha=1,fade=t=out:st=$out:d=$fade:alpha=1,setpts=PTS+$st/TB[li_p$k];"
+          "[li_b$k][li_p$k]overlay=eof_action=pass:enable='between(t,$st,$en)'[li_b${k + 1}]");
+      index++;
+    }
+    g.write(';[li_b${pics.length}]$subs,format=yuv420p[v]');
+    tail = g.toString();
+  }
+  video = video.replaceFirst('@TAIL@', tail);
+  final audioIndex = inputs.where((a) => a == '-i').length;
   return [
     '-y', ...inputs, '-i', p.audioPath!, //
     '-filter_complex', video, '-map', '[v]', '-map', '$audioIndex:a:0',
