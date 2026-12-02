@@ -23,13 +23,18 @@
         <p class="eyebrow">Offline video editor</p>
         <h1>Cut it. Join it. <em>Put the words on it.</em></h1>
         <p class="lead">Trim and combine clips, add your song, sync lyrics and pick an animated template — all on this device. No account, no upload, no internet.</p>
-        <button class="btn primary big" id="newProjectBtn">New project</button>
+        <div class="hero-actions">
+          <button class="btn primary big" id="newProjectBtn">New project</button>
+          <button class="btn big" id="compressBtn" title="Make any video smaller (fewer MB) for WhatsApp, status and sharing">Compress a video</button>
+          <input type="file" id="compressInput" accept="video/*,.mov,.mkv" hidden>
+        </div>
       </div>
       <ul class="feats">
         <li><b>Edit</b><span>Split, trim, reorder, speed, filters, transitions</span></li>
         <li><b>Lyrics</b><span>Paste, tap to sync, import or export .lrc / .srt</span></li>
         <li><b>Templates</b><span>12 animated looks with karaoke, neon, typewriter and more</span></li>
         <li><b>Export</b><span>Rendered on-device up to 1080p</span></li>
+        <li><b>Compress</b><span>Shrink any video to fewer MB — High, Balanced, Small, Smallest</span></li>
       </ul>
     </section>
     <div class="section-head"><h2>Your projects <span id="projectCount" class="count"></span></h2></div>

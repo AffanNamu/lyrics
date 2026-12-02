@@ -144,7 +144,8 @@ export async function exportProject(project, media, opts, hooks = {}) {
     format: fmt.id === 'mp4' ? new MB.Mp4OutputFormat({ fastStart: 'in-memory' }) : new MB.WebMOutputFormat(),
     target: new MB.BufferTarget(),
   });
-  const bitrate = opts.bitrate || Math.round(W * H * fps * 0.11);
+  // Smaller files by default: about 5 Mbps at 1080p30, never above 6 Mbps per 30 fps (same ceiling as the app).
+  const bitrate = opts.bitrate || Math.round(Math.min(W * H * fps * 0.08, 6e6 * fps / 30));
   const vsrc = new MB.CanvasSource(canvas, { codec: fmt.video, bitrate, keyFrameInterval: 2 });
   output.addVideoTrack(vsrc, { frameRate: fps });
   let asrc = null;

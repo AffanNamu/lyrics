@@ -8,6 +8,7 @@ import { Panels, TABS } from './panels.js';
 import { applyTemplate, TEMPLATES } from './templates.js';
 import { releaseUrls, dropBuffers, importFile } from './media.js';
 import { FONTS } from './lyricfx.js';
+import { COMPRESS_LEVELS, compressVideo, estimateBytes, probeVideo } from './compress.js';
 import { migrateProject } from './sync.js';
 
 const home = $('#home'), editor = $('#editor');
@@ -224,6 +225,7 @@ async function exportDialog() {
         };
         root.replaceChildren(h('h3', 'Your video is ready'), h('video.export-preview', { src: url, controls: true, playsInline: true }), note,
           h('div.modal-actions.result-actions', null,
+            h('button.btn', { id: 'compressExport', title: 'Make this video smaller (fewer MB)', onclick: () => compressDialog(file, name) }, icon('download', 16), 'Compress'),
             h('button.btn', { id: 'backToStudio', onclick: () => { URL.revokeObjectURL(url); close(); } }, icon('back', 16), 'Back to Studio'),
             h('button.btn', { id: 'editAsNew', title: 'Start a new project with this video on the timeline (trim, join, add music…)', onclick: editAsNew }, icon('film', 16), 'Edit in a new video'),
             canShare && h('button.btn', { onclick: () => navigator.share({ files: [file], title: p.name }).catch(() => {}) }, icon('share', 16), 'Share'),
@@ -241,6 +243,54 @@ async function exportDialog() {
   void m;
 }
 
+// ---- Compressor (any video, or the video just exported) -------------------------------
+function compressDialog(file, name) {
+  const signal = { aborted: false, listeners: [], addEventListener(_, f) { this.listeners.push(f); }, removeEventListener() {} };
+  let level = 1, info = null;
+  modal(close => {
+    const root = h('div.export.compress');
+    const base = (name || file.name || 'video').replace(/\.[^.]+$/, '');
+    const choose = () => {
+      const rows = h('div.levels');
+      const draw = () => rows.replaceChildren(...COMPRESS_LEVELS.map((l, i) => h('button.level' + (i === level ? '.on' : ''), { type: 'button', dataset: { level: l.id }, onclick: () => { level = i; draw(); } },
+        h('b', null, l.name, l.id === 'balanced' ? h('small.rec', ' · recommended') : null),
+        h('span', null, l.note, info ? ` · about ${fmtBytes(estimateBytes(l, info.duration, file.size))} or less` : ''))));
+      draw();
+      root.replaceChildren(h('h3', 'Compress video'), h('p.muted', `${base} · ${fmtBytes(file.size)}`), rows,
+        h('div.modal-actions', null, h('button.btn', { onclick: close }, 'Cancel'), h('button.btn.primary', { id: 'startCompress', onclick: run }, 'Compress')));
+    };
+    const run = async () => {
+      const bar = h('i'), pct = h('b', '0%');
+      root.replaceChildren(h('h3', 'Compressing…'), h('div.progress', null, bar), h('div.progress-row', null, h('p.muted', 'Keep this screen open'), pct),
+        h('div.modal-actions', null, h('button.btn', { onclick: () => { signal.aborted = true; signal.listeners.forEach(f => f()); } }, 'Cancel')));
+      try {
+        const res = await compressVideo(file, COMPRESS_LEVELS[level], { signal, onProgress: f => { bar.style.width = (f * 100).toFixed(1) + '%'; pct.textContent = Math.round(f * 100) + '%'; } });
+        if (!res) {
+          root.replaceChildren(h('h3', 'Already small'), h('p.muted', 'This video is already well compressed — a smaller copy would not save space, so nothing was changed.'),
+            h('div.modal-actions', null, h('button.btn', { onclick: close }, 'Done'), h('button.btn.primary', { onclick: choose }, 'Choose another level')));
+          return;
+        }
+        const outName = `${base} (compressed).${res.ext}`, out = new File([res.blob], outName, { type: res.blob.type }), url = URL.createObjectURL(res.blob);
+        const canShare = !!navigator.canShare?.({ files: [out] });
+        root.replaceChildren(h('h3', 'Smaller video ready'),
+          h('div.compress-result', { id: 'compressResult' }, h('b', `${fmtBytes(file.size)}  →  ${fmtBytes(res.blob.size)}`), h('span', `${Math.round((1 - res.blob.size / file.size) * 100)}% smaller · ${res.width}×${res.height}`)),
+          h('video.export-preview', { src: url, controls: true, playsInline: true }),
+          h('div.modal-actions', null, h('button.btn', { onclick: () => { URL.revokeObjectURL(url); close(); } }, 'Done'),
+            canShare && h('button.btn', { onclick: () => navigator.share({ files: [out], title: outName }).catch(() => {}) }, icon('share', 16), 'Share'),
+            h('button.btn.primary', { id: 'saveCompressed', onclick: async () => { try { toast(await (await import('./exporter.js')).saveVideo(res.blob, outName)); } catch (e) { toast('Could not save the file: ' + e.message, 'error'); } } }, icon('download', 16), 'Save video')));
+      } catch (e) {
+        if (signal.aborted) { close(); toast('Compression cancelled'); return; }
+        console.error(e);
+        root.replaceChildren(h('h3', 'Compression failed'), h('p.muted', e.message || String(e)),
+          h('div.modal-actions', null, h('button.btn', { onclick: close }, 'Close'), h('button.btn.primary', { onclick: choose }, 'Back')));
+      }
+    };
+    choose();
+    probeVideo(file).then(i => { info = i; if (root.querySelector('.levels')) choose(); }).catch(() => {});
+    return root;
+  }, { dismiss: false });
+}
+
 /** "Edit in a new video": a new project (same format) whose timeline starts with the exported video. */
 async function openVideoInNewProject(file, from) {
   const np = newProject(((from.name || 'Video') + ' — edit').slice(0, 60), from.aspect);
@@ -256,6 +306,8 @@ async function openVideoInNewProject(file, from) {
 async function boot() {
   initEditor();
   $('#newProjectBtn').addEventListener('click', newProjectDialog);
+  $('#compressBtn').addEventListener('click', () => $('#compressInput').click());
+  $('#compressInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) compressDialog(f, f.name); });
   $('#newProjectBtn').prepend(icon('plus', 18));
   const net = () => { $('#netState').textContent = navigator.onLine ? 'Works offline' : 'Offline — fully working'; };
   window.addEventListener('online', net); window.addEventListener('offline', net); net();
