@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lyrics_studio/editor_model.dart';
 import 'package:lyrics_studio/editor_screen.dart';
 import 'package:lyrics_studio/export_ass.dart';
+import 'package:lyrics_studio/compress.dart';
 import 'package:lyrics_studio/library.dart';
 import 'package:lyrics_studio/videos_screen.dart';
 import 'package:lyrics_studio/main.dart';
@@ -23,7 +24,7 @@ class FakeServices implements StudioServices {
   EditorProject? editorRendered;
   List<String> nextPicks = ['/fake/editor/clip1.mp4', '/fake/editor/photo1.jpg'];
   @override
-  Future<String?> pickAndCopy(FileType type, String folder, String baseName, {bool fromFiles = false}) async => '/fake/$folder/$baseName.${type == FileType.image ? 'jpg' : 'mp3'}';
+  Future<String?> pickAndCopy(FileType type, String folder, String baseName, {bool fromFiles = false}) async => '/fake/$folder/$baseName.${type == FileType.image ? 'jpg' : type == FileType.video ? 'mp4' : 'mp3'}';
   @override
   Future<String?> pickTextFile() async => '[00:12.00]From file\n[00:14.50]Second';
   @override
@@ -45,6 +46,22 @@ class FakeServices implements StudioServices {
   Future<({int durationMs, bool hasAudio})> probe(String path) async => (durationMs: 10000, hasAudio: true);
   @override
   Future<String?> thumbnail(String path, int atMs) async => null;
+  int compressCalls = 0;
+  String? compressedLevel;
+  bool compressNotSmaller = false;
+  final deleted = <String>[];
+  @override
+  Future<String?> compressVideo(String input, CompressLevel level, {void Function(double)? onProgress}) async {
+    compressCalls++;
+    compressedLevel = level.id;
+    onProgress?.call(0.5);
+    return compressNotSmaller ? null : '/fake/exports/compressed_${level.id}.mp4';
+  }
+
+  @override
+  int fileSize(String path) => path.contains('compressed') ? 9100000 : 48200000;
+  @override
+  Future<void> deleteFile(String path) async => deleted.add(path);
   @override
   Future<List<String>> copyAssets(List<String> assetPaths) async => [for (final a in assetPaths) '/fake/templates/${a.split('/').last}'];
   @override
@@ -352,6 +369,58 @@ void main() {
     await settle(tester);
     await reveal(tester, find.byKey(const Key('render')));
     expect(find.byKey(const Key('render')), findsOneWidget, reason: 'the lyric project is open in the Studio again');
+  });
+
+  testWidgets('compressor: shrink a My Videos entry, delete the big original; compress any phone video from Home', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final svc = FakeServices();
+    await Library.instance.add(ExportRecord(id: 'v1', path: '/fake/exports/lyric.mp4', title: 'My song', kind: 'lyrics', projectId: 'p1', createdAt: DateTime(2026), durationMs: 60000));
+    await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: svc));
+    await settle(tester);
+    await tester.tap(find.text('My Videos').last);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('video-v1')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('compressVideo')));
+    await settle(tester);
+    expect(find.textContaining('48.2 MB'), findsWidgets, reason: 'shows the size before compressing');
+    expect(find.textContaining('recommended'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('level-small')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('startCompress')));
+    await settle(tester);
+    expect(svc.compressedLevel, 'small');
+    expect(find.text('48.2 MB  →  9.1 MB'), findsOneWidget);
+    expect(find.textContaining('81% smaller'), findsOneWidget);
+    expect(Library.instance.videos.first.title, 'My song (compressed)');
+    expect(Library.instance.videos.first.projectId, 'p1', reason: 'still opens its project in the Studio');
+    await tester.tap(find.byKey(const Key('deleteOriginal')));
+    await settle(tester);
+    expect(Library.instance.videos.map((v) => v.id), isNot(contains('v1')));
+    await tester.tap(find.byKey(const Key('compressClose')));
+    await settle(tester);
+
+    // Any video from the phone.
+    await tester.pageBack(); // leave the video page
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Home').last);
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('homeCompress')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('homeCompress')));
+    await settle(tester);
+    svc.compressNotSmaller = true;
+    await tester.tap(find.byKey(const Key('startCompress')));
+    await settle(tester);
+    expect(find.byKey(const Key('alreadySmall')), findsOneWidget, reason: 'never makes a video bigger');
+    final count = Library.instance.videos.length;
+    await tester.tap(find.byKey(const Key('compressClose')));
+    await settle(tester);
+    expect(Library.instance.videos.length, count);
+    expect(svc.deleted, ['/fake/compress/source.mp4'], reason: 'the imported copy is removed when the sheet closes');
   });
 
   testWidgets('home template starts a lyric project with the nature look; photos go into the slideshow', (tester) async {

@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'compress.dart';
 import 'editor_model.dart';
 import 'export_ass.dart';
 import 'letter_scene.dart';
@@ -31,6 +32,13 @@ abstract class StudioServices {
   Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress});
   Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress});
   Future<({int durationMs, bool hasAudio})> probe(String path);
+
+  /// Re-encodes [input] smaller (see compress.dart) and returns the new file, or null if it would not be smaller.
+  Future<String?> compressVideo(String input, CompressLevel level, {void Function(double)? onProgress});
+
+  /// File size in bytes (0 when unknown).
+  int fileSize(String path);
+  Future<void> deleteFile(String path);
   Future<String?> thumbnail(String path, int atMs);
 
   /// Copies bundled template photos into app storage (once) and returns their file paths.
@@ -188,6 +196,35 @@ class DeviceServices implements StudioServices {
     final out = '${(await _dir('exports')).path}/edit_${p.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
     await _run(editorFfmpegArgs(p, out), p.durationMs, onProgress);
     if (!File(out).existsSync()) throw Exception('The video file was not created.');
+    return out;
+  }
+
+  @override
+  Future<void> deleteFile(String path) async {
+    try {
+      await File(path).delete();
+    } catch (_) {}
+  }
+
+  @override
+  int fileSize(String path) {
+    try {
+      return File(path).lengthSync();
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  @override
+  Future<String?> compressVideo(String input, CompressLevel level, {void Function(double)? onProgress}) async {
+    final info = await probe(input);
+    final out = '${(await _dir('exports')).path}/compressed_${level.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
+    await _run(compressArgs(input, out, level, hasAudio: info.hasAudio), info.durationMs, onProgress);
+    if (!File(out).existsSync()) throw Exception('The compressed video was not created.');
+    if (File(out).lengthSync() >= fileSize(input)) {
+      await File(out).delete(); // not smaller: keep the original
+      return null;
+    }
     return out;
   }
 

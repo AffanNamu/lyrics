@@ -1,5 +1,6 @@
 // Video Editor data model + FFmpeg export graph (pure Dart; unit-tested).
 import 'dart:math' as math;
+import 'compress.dart';
 import 'lyrics_format.dart' show newId;
 
 const editorAspects = <String, (int, int, String)>{'9:16': (1080, 1920, 'Vertical · Reels/TikTok'), '16:9': (1920, 1080, 'Wide · YouTube'), '1:1': (1080, 1080, 'Square · Feed')};
@@ -129,5 +130,5 @@ List<String> editorFfmpegArgs(EditorProject p, String output) {
   } else {
     g.write(';[ca]anull[a]');
   }
-  return [...args, '-filter_complex', g.toString(), '-map', '[v]', '-map', '[a]', '-t', _s(p.durationMs), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output];
+  return [...args, '-filter_complex', g.toString(), '-map', '[v]', '-map', '[a]', '-t', _s(p.durationMs), ...renderVideoCodecArgs(), ...renderAudioCodecArgs(), '-movflags', '+faststart', output];
 }

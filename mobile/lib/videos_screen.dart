@@ -3,6 +3,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
+import 'compress_screen.dart';
 import 'library.dart';
 import 'services.dart';
 
@@ -84,6 +85,11 @@ class VideoActions extends StatelessWidget {
           icon: const Icon(Icons.download),
           label: Text(record.savedTo == null ? 'Save to phone' : 'Save again')),
       OutlinedButton.icon(key: const Key('shareVideo'), onPressed: () => services.share(record.path, record.title), icon: const Icon(Icons.share), label: const Text('Share')),
+      OutlinedButton.icon(
+          key: const Key('compressVideo'),
+          onPressed: () => showCompressSheet(context, services, source: record),
+          icon: const Icon(Icons.compress),
+          label: const Text('Compress')),
       OutlinedButton.icon(
           key: const Key('openInEditor'),
           onPressed: () {

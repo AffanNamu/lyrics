@@ -3,6 +3,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show Size;
+import 'compress.dart';
 import 'letter_scene.dart';
 import 'line_images.dart';
 import 'nature.dart';
@@ -179,8 +180,8 @@ List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, 
   return [
     '-y', ...inputs, '-i', p.audioPath!, //
     '-filter_complex', video, '-map', '[v]', '-map', '$audioIndex:a:0',
-    '-t', secs, '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22',
-    '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', output,
+    '-t', secs, '-r', '30', ...renderVideoCodecArgs(),
+    ...renderAudioCodecArgs(), '-shortest', '-movflags', '+faststart', output,
   ];
 }
 

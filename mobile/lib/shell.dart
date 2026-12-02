@@ -4,7 +4,10 @@ import 'editor_screen.dart';
 import 'library.dart';
 import 'main.dart';
 import 'playback.dart';
+import 'compress_screen.dart';
+import 'pick_source.dart';
 import 'services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'videos_screen.dart';
 
 const _lime = Color(0xFFC8F36B);
@@ -56,6 +59,15 @@ class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.services});
   final StudioServices services;
 
+  Future<void> _compressPhoneVideo(BuildContext context) async {
+    final files = await chooseFromFiles(context, PickKind.video);
+    if (files == null || !context.mounted) return;
+    final path = await services.pickAndCopy(FileType.video, 'compress', 'source', fromFiles: files);
+    if (path == null || !context.mounted) return;
+    final name = path.split('/').last.replaceAll(RegExp(r'_\d+\.\w+$'), '');
+    await showCompressSheet(context, services, path: path, title: name == 'source' ? 'Phone video' : name, tempCopy: true);
+  }
+
   Widget _action(BuildContext c, {required Key key, required IconData icon, required String title, required String text, required VoidCallback onTap, Color color = _lime}) => Expanded(
       child: InkWell(
           key: key,
@@ -86,6 +98,11 @@ class HomeScreen extends StatelessWidget {
             _action(context, key: const Key('homeLyrics'), icon: Icons.lyrics, title: 'Lyric video', text: 'Song + synced lyrics + animated look', onTap: () => AppController.instance.newLyricProject()),
             const SizedBox(width: 10),
             _action(context, key: const Key('homeEditor'), icon: Icons.movie_edit, title: 'Edit a video', text: 'Join, trim, photos, music', color: const Color(0xFF70E4E8), onTap: () => AppController.instance.goTo(2)),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            _action(context, key: const Key('homeCompress'), icon: Icons.compress, title: 'Compress a video', text: 'Make any video from your phone smaller (fewer MB) for WhatsApp, status and sharing',
+                color: const Color(0xFFFFB86B), onTap: () => _compressPhoneVideo(context)),
           ]),
           const SizedBox(height: 24),
           const Text('START FROM A TEMPLATE', style: TextStyle(letterSpacing: 2, fontSize: 11, color: Colors.white60)),
