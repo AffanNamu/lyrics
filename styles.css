@@ -226,6 +226,9 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 .lyric-row .time{flex:none;width:52px;height:30px;border-radius:7px;font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--muted);background:var(--surface2)}
 .lyric-row.now .time{background:var(--accent);color:var(--accent-ink);font-weight:600}
 .lyric-row .input{height:34px;padding:0 9px;flex:1;min-width:0}
+.lyric-row .line-img{position:relative;flex:none;display:inline-flex}
+.lyric-row .line-thumb{width:30px;height:30px;border-radius:7px;background:var(--surface2) center/cover no-repeat;border:1px solid var(--accent)}
+.lyric-row .line-img .icon-btn.xs{position:absolute;top:-6px;right:-6px;width:16px;height:16px;border-radius:50%;background:var(--surface3);color:var(--text)}
 .sync-mode{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding-top:6px}
 .sync-prev,.sync-after{color:var(--dim);font-size:13px;min-height:20px}
 .sync-next{font:600 20px/1.25 var(--display);min-height:52px;display:grid;place-items:center}

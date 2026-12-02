@@ -131,7 +131,7 @@ export async function exportProject(project, media, opts, hooks = {}) {
   }
   cancelled();
 
-  for (const id of project.background?.photos || []) {
+  for (const id of [...(project.background?.photos || []), ...project.lyrics.map(l => l.image).filter(Boolean)]) {
     if (images.has(id)) continue;
     const m = media.get(id);
     if (m) images.set(id, await loadImage(m));

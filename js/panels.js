@@ -309,6 +309,7 @@ export class Panels {
           l.startMs = Math.round(this.player.time * 1000); l.endMs = null;
           const firstLine = p.lyrics.find(x => x.text.trim()); if (firstLine === l) { p.vocalStartMs = l.startMs; p.vocalStartSource = 'manual'; }
           store.sortLyrics(); store.commit(); } }, icon('tap', 15)),
+        this.lineImageButton(p, l),
         h('button.icon-btn.sm', { title: 'Replay this line', disabled: !c, onclick: () => c && this.previewAt(c.startMs, 1.5) }, icon('play2', 14)),
         h('button.icon-btn.sm', { title: 'Delete line', onclick: () => { p.lyrics.splice(p.lyrics.indexOf(l), 1); store.commit(); } }, icon('x', 15)));
       this.rows.push({ l, row, c }); list.append(row);
@@ -341,6 +342,21 @@ export class Panels {
         h('button.chip', { title: 'Show every timed line 0.1 s later', onclick: () => this.shiftAll(100) }, 'Later 0.1s')) : null,
       synced ? h('button.btn.wide.ghost.danger-text', { onclick: () => this.resetTiming() }, 'Reset timing and sync again') : null);
   }
+  /** Optional picture for one lyric line: shown behind the words while that line is on screen. */
+  lineImageButton(p, l) {
+    const m = l.image ? store.media.get(l.image) : null;
+    const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { const nm = await importFile(f, p.id); await db.putMedia(nm); store.media.set(nm.id, nm); l.image = nm.id; store.commit(); store.emit('media'); }
+      catch (err) { toast(err.message || 'Could not read ' + f.name, 'error'); }
+    } });
+    if (!m) return h('span.line-img', null, inp,
+      h('button.icon-btn.sm', { title: 'Add a picture to this line (optional)', dataset: { lineImage: l.id }, onclick: () => inp.click() }, icon('image', 15)));
+    return h('span.line-img.has', null, inp,
+      h('button.line-thumb', { title: 'Change the picture for this line', dataset: { lineImage: l.id }, style: { backgroundImage: `url(${m.thumb})` }, onclick: () => inp.click() }),
+      h('button.icon-btn.xs', { title: 'Remove the picture', dataset: { removeLineImage: l.id }, onclick: () => { delete l.image; store.commit(); } }, icon('x', 11)));
+  }
+
   /** Highlights the line under the playhead (called on every time update). */
   mark() {
     if (this.tab !== 'lyrics' || !this.rows) return; const t = this.player.time * 1000;

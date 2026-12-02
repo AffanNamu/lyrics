@@ -6,7 +6,7 @@ import { Player } from './player.js';
 import { Timeline } from './timeline.js';
 import { Panels, TABS } from './panels.js';
 import { applyTemplate, TEMPLATES } from './templates.js';
-import { releaseUrls, dropBuffers } from './media.js';
+import { releaseUrls, dropBuffers, importFile } from './media.js';
 import { FONTS } from './lyricfx.js';
 import { migrateProject } from './sync.js';
 
@@ -218,10 +218,16 @@ async function exportDialog() {
         const file = new File([res.blob], name, { type: res.blob.type }), canShare = !!navigator.canShare?.({ files: [file] });
         const note = h('p.muted', `${res.width}×${res.height} · ${res.fps} fps · ${fmtBytes(res.blob.size)} · took ${Math.round((performance.now() - started) / 1000)}s`);
         const save = async () => { try { toast(await ex.saveVideo(res.blob, name)); } catch (e) { console.error(e); toast('Could not save the file: ' + e.message, 'error'); } };
+        const editAsNew = async () => {
+          URL.revokeObjectURL(url); close();
+          try { await openVideoInNewProject(file, p); } catch (e) { console.error(e); toast('Could not open the video for editing: ' + e.message, 'error'); }
+        };
         root.replaceChildren(h('h3', 'Your video is ready'), h('video.export-preview', { src: url, controls: true, playsInline: true }), note,
-          h('div.modal-actions', null, h('button.btn', { onclick: () => { URL.revokeObjectURL(url); close(); } }, 'Done'),
+          h('div.modal-actions.result-actions', null,
+            h('button.btn', { id: 'backToStudio', onclick: () => { URL.revokeObjectURL(url); close(); } }, icon('back', 16), 'Back to Studio'),
+            h('button.btn', { id: 'editAsNew', title: 'Start a new project with this video on the timeline (trim, join, add music…)', onclick: editAsNew }, icon('film', 16), 'Edit in a new video'),
             canShare && h('button.btn', { onclick: () => navigator.share({ files: [file], title: p.name }).catch(() => {}) }, icon('share', 16), 'Share'),
-            h('button.btn.primary', { onclick: save }, icon('download', 16), 'Save video')));
+            h('button.btn.primary', { id: 'saveExport', onclick: save }, icon('download', 16), 'Save video')));
         save();
       } catch (e) {
         if (e.cancelled) { close(); toast('Export cancelled'); return; }
@@ -233,6 +239,17 @@ async function exportDialog() {
     setup(); return root;
   }, { dismiss: false });
   void m;
+}
+
+/** "Edit in a new video": a new project (same format) whose timeline starts with the exported video. */
+async function openVideoInNewProject(file, from) {
+  const np = newProject(((from.name || 'Video') + ' — edit').slice(0, 60), from.aspect);
+  np.overlay = { ...np.overlay, progress: false, vignette: 0 };
+  await db.putProject({ id: np.id, updatedAt: np.updatedAt, thumb: '', data: np });
+  const m = await importFile(file, np.id); await db.putMedia(m);
+  await closeProject(); await openProject(np.id);
+  const added = store.media.get(m.id); if (added) store.addMediaToTimeline(added);
+  toast('Your video is on the timeline — trim, join clips or add music');
 }
 
 // ---- Boot --------------------------------------------------------------------------
