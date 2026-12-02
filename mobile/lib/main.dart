@@ -179,6 +179,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
       projects = [];
     }
     if (mounted) setState(() => loading = false);
+    if (mounted) _handoff(); // a request (e.g. "Open in Studio") may have arrived while loading
   }
 
   Future<void> _persist() async {
@@ -241,6 +242,18 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
 
   /// Home screen asked for a new lyric project (optionally with a template).
   Future<void> _handoff() async {
+    final open = AppController.instance.pendingLyricProjectId;
+    if (open != null && !loading) {
+      AppController.instance.pendingLyricProjectId = null;
+      final p = projects.where((x) => x.id == open).firstOrNull;
+      if (p == null) return _toast('That lyric project was deleted, so it cannot be reopened.');
+      if (current == p) {
+        setState(() => tab = 1);
+      } else {
+        await _open(p);
+      }
+      return;
+    }
     final req = AppController.instance.pendingLyricTemplate;
     if (req == null || loading) return;
     AppController.instance.pendingLyricTemplate = null;

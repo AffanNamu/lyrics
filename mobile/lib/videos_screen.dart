@@ -60,10 +60,13 @@ class _InlineVideoPlayerState extends State<InlineVideoPlayer> {
 
 /// Actions shared by the result sheet and the player page.
 class VideoActions extends StatelessWidget {
-  const VideoActions({super.key, required this.record, required this.services, this.onDone});
+  const VideoActions({super.key, required this.record, required this.services, this.onDone, this.showOpenProject = false});
   final ExportRecord record;
   final StudioServices services;
   final VoidCallback? onDone;
+
+  /// My Videos: offer to reopen the lyric/editor project this video came from.
+  final bool showOpenProject;
   @override
   Widget build(BuildContext context) {
     void toast(String s) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(s), behavior: SnackBarBehavior.floating));
@@ -89,6 +92,15 @@ class VideoActions extends StatelessWidget {
           },
           icon: const Icon(Icons.movie_edit),
           label: const Text('Edit in Video Editor')),
+      if (showOpenProject && record.projectId != null)
+        OutlinedButton.icon(
+            key: const Key('openProject'),
+            onPressed: () {
+              onDone?.call();
+              AppController.instance.openProject(record);
+            },
+            icon: Icon(record.kind == 'editor' ? Icons.video_settings : Icons.lyrics),
+            label: Text(record.kind == 'editor' ? 'Open in Editor' : 'Open in Studio')),
     ]);
   }
 }
@@ -112,7 +124,11 @@ Future<void> showVideoResult(BuildContext context, ExportRecord r, StudioService
               const SizedBox(height: 14),
               VideoActions(record: r, services: services, onDone: () => Navigator.pop(c)),
               const SizedBox(height: 6),
-              TextButton(key: const Key('resultDone'), onPressed: () => Navigator.pop(c), child: const Text('Done')),
+              TextButton.icon(
+                  key: const Key('resultDone'),
+                  onPressed: () => Navigator.pop(c),
+                  icon: const Icon(Icons.arrow_back),
+                  label: Text(r.kind == 'editor' ? 'Back to Editor' : 'Back to Studio')),
             ]))));
 
 class VideosScreen extends StatelessWidget {
@@ -205,7 +221,7 @@ class VideoPage extends StatelessWidget {
         body: SafeArea(
             child: Column(children: [
           Expanded(child: videoPreviewBuilder(record.path)),
-          Padding(padding: const EdgeInsets.all(14), child: VideoActions(record: record, services: services, onDone: () => Navigator.pop(context))),
+          Padding(padding: const EdgeInsets.all(14), child: VideoActions(record: record, services: services, showOpenProject: true, onDone: () => Navigator.pop(context))),
         ])),
       );
 }

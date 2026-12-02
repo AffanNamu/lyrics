@@ -82,6 +82,17 @@ class _EditorHomeState extends State<EditorHome> {
   }
 
   Future<void> _checkHandoff() async {
+    final open = AppController.instance.pendingEditorProjectId;
+    if (open != null && !loading && mounted) {
+      AppController.instance.pendingEditorProjectId = null;
+      final p = projects.where((x) => x.id == open).firstOrNull;
+      if (p == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That editor project was deleted, so it cannot be reopened.')));
+        return;
+      }
+      await _open(p);
+      return;
+    }
     final h = AppController.instance.pendingEditorClip;
     if (h == null || loading || !mounted) return;
     AppController.instance.pendingEditorClip = null;

@@ -97,6 +97,19 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reopen the project a video was made from (My Videos → "Open in Studio" / "Open in Editor").
+  String? pendingLyricProjectId, pendingEditorProjectId;
+  void openProject(ExportRecord r) {
+    if (r.projectId == null) return;
+    if (r.kind == 'editor') {
+      pendingEditorProjectId = r.projectId;
+      goTo(2);
+    } else {
+      pendingLyricProjectId = r.projectId;
+      goTo(1);
+    }
+  }
+
   void openInEditor(String path, String title) {
     pendingEditorClip = (path: path, title: title);
     goTo(2);

@@ -327,9 +327,13 @@ void main() {
     expect(Library.instance.videos.length, 1, reason: 'recorded the moment rendering finished');
     expect(find.text('Your video is ready'), findsOneWidget);
     expect(find.text('PLAYER /fake/exports/lyric.mp4'), findsOneWidget);
+    expect(find.byKey(const Key('saveVideo')), findsOneWidget, reason: 'save to the phone right away');
+    expect(find.byKey(const Key('openInEditor')), findsOneWidget, reason: 'or continue in the Video Editor');
+    expect(find.text('Back to Studio'), findsOneWidget);
     await tester.tap(find.byKey(const Key('resultDone')));
     await settle(tester);
     expect(find.text('Your video is ready'), findsNothing);
+    expect(find.byKey(const Key('render')), findsOneWidget, reason: 'back in the Studio with the same project');
     await tester.tap(find.text('My Videos').last);
     await settle(tester);
     expect(find.byKey(Key('video-${Library.instance.videos.single.id}')), findsOneWidget);
@@ -338,6 +342,16 @@ void main() {
     await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: FakeServices()));
     await settle(tester);
     expect(Library.instance.videos.single.path, '/fake/exports/lyric.mp4', reason: 'still there after restarting the app');
+    // Later: reopen the project from My Videos to change it.
+    await tester.tap(find.text('My Videos').last);
+    await settle(tester);
+    await tester.tap(find.byKey(Key('video-${Library.instance.videos.single.id}')));
+    await settle(tester);
+    expect(find.text('Open in Studio'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('openProject')));
+    await settle(tester);
+    await reveal(tester, find.byKey(const Key('render')));
+    expect(find.byKey(const Key('render')), findsOneWidget, reason: 'the lyric project is open in the Studio again');
   });
 
   testWidgets('home template starts a lyric project with the nature look; photos go into the slideshow', (tester) async {
@@ -385,6 +399,21 @@ void main() {
     expect(p.durationMs, 14000);
     expect(Library.instance.videos.single.kind, 'editor');
     expect(find.text('Your video is ready'), findsOneWidget);
+    expect(find.text('Back to Editor'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('resultDone')));
+    await settle(tester);
+    expect(find.byKey(const Key('exportEdit')), findsOneWidget, reason: 'back in the editor, same project');
+    Navigator.of(tester.element(find.byKey(const Key('exportEdit')))).pop(); // leave the editor
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1)); // page transition
+    expect(find.byKey(const Key('exportEdit')), findsNothing);
+    await tester.tap(find.text('My Videos').last);
+    await settle(tester);
+    await tester.tap(find.byKey(Key('video-${Library.instance.videos.single.id}')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('openProject')));
+    await settle(tester);
+    expect(find.byKey(const Key('exportEdit')), findsOneWidget, reason: 'My Videos reopens the editor project');
   });
 
   testWidgets('a lyric video can be continued in the video editor', (tester) async {
