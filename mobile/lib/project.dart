@@ -1,4 +1,5 @@
 // Project data (schema v2, docs/SYNC_SPEC.md) with a versioned migration from the original Android format.
+import 'app_paths.dart';
 import 'package:flutter/painting.dart';
 import 'sync.dart';
 import 'vocal_detector.dart';
@@ -88,7 +89,7 @@ class Project {
     return Project(
       (j['id'] ?? '').toString(),
       (j['title'] ?? 'Untitled').toString(),
-      audioPath: j['audioPath'] as String?,
+      audioPath: fixPathOrNull(j['audioPath'] as String?),
       durationMs: (j['durationMs'] as num?)?.toInt() ?? 0,
       theme: (j['theme'] ?? 'aurora').toString(),
       lines: lines,
@@ -96,9 +97,9 @@ class Project {
       vocalStartMs: v < 2 ? null : (j['vocalStartMs'] as num?)?.toInt(),
       vocalStartSource: v < 2 ? null : j['vocalStartSource'] as String?,
       detection: j['detection'] is Map ? DetectionResult.fromJson(Map<String, dynamic>.from(j['detection'] as Map)) : null,
-      backgroundImage: j['backgroundImage'] as String?,
+      backgroundImage: fixPathOrNull(j['backgroundImage'] as String?),
       backgroundDim: (j['backgroundDim'] as num?)?.toDouble() ?? 0.35,
-      photos: ((j['photos'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      photos: ((j['photos'] as List?) ?? const []).map((e) => fixPath(e.toString())).toList(),
     );
   }
 

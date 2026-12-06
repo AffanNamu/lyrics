@@ -124,7 +124,7 @@ void _letterLayers(StringBuffer b, Project p) {
 String _fx(String path) => path.replaceAll(r'\', '/').replaceAll(':', r'\:').replaceAll("'", r"\'");
 
 /// FFmpeg arguments (no shell quoting involved) for a 1080x1920 30 fps MP4.
-/// Whether a line picture can be read (overridable in tests).
+/// Whether a picture file can be read (overridable in tests). Missing pictures are skipped instead of failing the export.
 bool Function(String path) lineImageExists = (path) => File(path).existsSync();
 
 List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, required String assPath, required String fontsDir, required String output, required int durationMs, required String bgHex, required String accentHex}) {

@@ -1,5 +1,6 @@
 // Lyric synchronization model — implements docs/SYNC_SPEC.md (same rules as js/sync.js).
 // Pure Dart (no Flutter imports) so it is unit-tested against spec/sync-cases.json.
+import 'app_paths.dart';
 
 const int schemaVersion = 2;
 const int maxAutoHoldMs = 8000;
@@ -29,7 +30,7 @@ class LyricLine {
         text: (j['text'] ?? '').toString(),
         startMs: (j['startMs'] as num?)?.toInt(),
         endMs: (j['endMs'] as num?)?.toInt(),
-        image: j['image'] is String && (j['image'] as String).isNotEmpty ? j['image'] as String : null,
+        image: j['image'] is String && (j['image'] as String).isNotEmpty ? fixPath(j['image'] as String) : null,
       );
   LyricLine copy() => LyricLine(id: id, text: text, startMs: startMs, endMs: endMs, image: image);
 }

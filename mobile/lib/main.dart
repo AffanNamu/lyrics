@@ -6,7 +6,9 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'app_paths.dart';
 import 'export_ass.dart' show hiddenLineCount;
 import 'letter_scene.dart';
 import 'library.dart';
@@ -28,7 +30,13 @@ const pink = Color(0xFFFF6FAE);
 const panel = Color(0xFF141B27);
 const panel2 = Color(0xFF1B2433);
 
-void main() => runApp(const LyricsApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    setDocumentsDir((await getApplicationDocumentsDirectory()).path); // see app_paths.dart
+  } catch (_) {}
+  runApp(const LyricsApp());
+}
 
 class LyricsApp extends StatelessWidget {
   const LyricsApp({super.key, this.playback, this.services});

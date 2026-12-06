@@ -1,5 +1,6 @@
 // "My Videos": every finished render is recorded here immediately, whether or not the user is still looking at the
 // screen. Files live in the app's private storage until the user deletes them; saving/sharing copies them out.
+import 'app_paths.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -16,7 +17,7 @@ class ExportRecord {
   Map<String, dynamic> toJson() => {'id': id, 'path': path, 'title': title, 'kind': kind, 'projectId': projectId, 'createdAt': createdAt.millisecondsSinceEpoch, 'durationMs': durationMs, 'width': width, 'height': height, 'savedTo': savedTo};
   factory ExportRecord.fromJson(Map<String, dynamic> j) => ExportRecord(
         id: j['id'] as String,
-        path: j['path'] as String,
+        path: fixPath(j['path'] as String),
         title: (j['title'] ?? 'Video') as String,
         kind: (j['kind'] ?? 'lyrics') as String,
         projectId: j['projectId'] as String?,

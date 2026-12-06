@@ -1,4 +1,5 @@
 // Video Editor data model + FFmpeg export graph (pure Dart; unit-tested).
+import 'app_paths.dart';
 import 'dart:math' as math;
 import 'compress.dart';
 import 'lyrics_format.dart' show newId;
@@ -24,7 +25,7 @@ class EditorClip {
   Map<String, dynamic> toJson() => {'id': id, 'path': path, 'kind': kind, 'sourceMs': sourceMs, 'inMs': inMs, 'outMs': outMs, 'hasAudio': hasAudio, 'muted': muted, 'volume': volume, 'thumb': thumb};
   factory EditorClip.fromJson(Map<String, dynamic> j) => EditorClip(
         id: j['id'] as String?,
-        path: j['path'] as String,
+        path: fixPath(j['path'] as String),
         kind: (j['kind'] ?? 'video') as String,
         sourceMs: (j['sourceMs'] as num?)?.toInt() ?? 0,
         inMs: (j['inMs'] as num?)?.toInt() ?? 0,
@@ -32,7 +33,7 @@ class EditorClip {
         hasAudio: j['hasAudio'] != false,
         muted: j['muted'] == true,
         volume: (j['volume'] as num?)?.toDouble() ?? 1,
-        thumb: j['thumb'] as String?,
+        thumb: fixPathOrNull(j['thumb'] as String?),
       );
 }
 
@@ -89,7 +90,7 @@ class EditorProject {
         title: (j['title'] ?? 'Untitled video') as String,
         aspect: editorAspects.containsKey(j['aspect']) ? j['aspect'] as String : '9:16',
         clips: ((j['clips'] as List?) ?? []).map((e) => EditorClip.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
-        musicPath: j['musicPath'] as String?,
+        musicPath: fixPathOrNull(j['musicPath'] as String?),
         musicVolume: (j['musicVolume'] as num?)?.toDouble() ?? 0.8,
         updatedAt: DateTime.fromMillisecondsSinceEpoch((j['updatedAt'] as num?)?.toInt() ?? 0),
       );

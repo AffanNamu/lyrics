@@ -167,6 +167,10 @@ class DeviceServices implements StudioServices {
 
   @override
   Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress}) async {
+    // A picture that is really gone (deleted outside the app) is left out instead of failing the whole render.
+    p = Project.fromJson(p.toJson());
+    p.photos.removeWhere((f) => !File(f).existsSync());
+    if (p.backgroundImage != null && !File(p.backgroundImage!).existsSync()) p.backgroundImage = null;
     final work = await _dir('render'), exports = await _dir('exports'), fontsDir = await _dir('render/fonts');
     // Bundled fonts are copied out of the APK so libass can load them — no system fonts or downloads needed.
     for (final f in _fontFiles) {
