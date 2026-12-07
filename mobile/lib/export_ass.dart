@@ -8,6 +8,7 @@ import 'letter_scene.dart';
 import 'line_images.dart';
 import 'nature.dart';
 import 'project.dart';
+import 'stills.dart';
 import 'sync.dart';
 
 String assTime(int ms) {
@@ -127,8 +128,15 @@ String _fx(String path) => path.replaceAll(r'\', '/').replaceAll(':', r'\:').rep
 /// Whether a picture file can be read (overridable in tests). Missing pictures are skipped instead of failing the export.
 bool Function(String path) lineImageExists = (path) => File(path).existsSync();
 
+/// Repeats a single decoded picture as a 30 fps clip of [ms] (frames share one buffer, so memory stays flat).
+String stillLoop(int ms) {
+  final frames = (ms * 30 / 1000).ceil() + 1;
+  return 'loop=loop=${frames - 1}:size=1:start=0,setpts=N/30/TB';
+}
+
 List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, required String assPath, required String fontsDir, required String output, required int durationMs, required String bgHex, required String accentHex}) {
   final secs = (durationMs / 1000).toStringAsFixed(2);
+  final workDir = File(assPath).parent.path; // the render work folder (picture lanes are written there)
   final subs = "ass=filename='${_fx(assPath)}':fontsdir='${_fx(fontsDir)}'";
   final img = p.backgroundImage ?? letterBg;
   final dim = p.backgroundDim.clamp(0, 0.85).toStringAsFixed(2);
@@ -136,20 +144,19 @@ List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, 
   String video;
   if (p.photos.isNotEmpty) {
     // Photo slideshow (crossfades + slow pan), dimmed for legibility, then particles and lyrics.
-    final g = slideshowGraph(p.photos, durationMs);
-    inputs.addAll(g.inputs);
+    final g = slideshowGraph(inputs, p.photos, durationMs, workDir: workDir);
     video = '${g.filter};[bg]drawbox=x=0:y=0:w=iw:h=ih:color=black@$dim:t=fill,@TAIL@';
   } else if (p.backgroundImage == null && sceneBg != null) {
-    inputs.addAll(['-loop', '1', '-framerate', '30', '-i', sceneBg]);
-    video = "[0:v]scale=1188:2112,crop=1080:1920:x='54+54*sin(t/9)':y='96+60*sin(t/11)',@TAIL@";
+    inputs.addAll(['-i', sceneBg]);
+    video = "[0:v]scale=1188:2112,${stillLoop(durationMs)},crop=1080:1920:x='54+54*sin(t/9)':y='96+60*sin(t/11)',@TAIL@";
   } else if (p.backgroundImage == null && letterBg != null) {
     // Letter scene: a still paper-on-wood image; it must not drift, so the text stays on the paper.
-    inputs.addAll(['-loop', '1', '-framerate', '30', '-i', letterBg]);
-    video = '[0:v]scale=1080:1920,@TAIL@';
+    inputs.addAll(['-i', letterBg]);
+    video = '[0:v]scale=1080:1920,format=yuv420p,${stillLoop(durationMs)},@TAIL@';
   } else if (img != null) {
-    inputs.addAll(['-loop', '1', '-framerate', '30', '-i', img]);
+    inputs.addAll(['-i', img]);
     // Slight overscan with a slow drift, then dim for legibility.
-    video = "[0:v]scale=1188:2112:force_original_aspect_ratio=increase,crop=1188:2112,"
+    video = "[0:v]scale=1188:2112:force_original_aspect_ratio=increase,crop=1188:2112,setsar=1,format=yuv420p,${stillLoop(durationMs)},"
         "crop=1080:1920:x='54+54*sin(t/6)':y='96+96*sin(t/8)',drawbox=x=0:y=0:w=iw:h=ih:color=black@$dim:t=fill,@TAIL@";
   } else {
     inputs.addAll(['-f', 'lavfi', '-i', 'color=c=$bgHex:s=1080x1920:r=30:d=$secs']);
@@ -160,19 +167,22 @@ List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, 
   var tail = '$subs,format=yuv420p[v]';
   final pics = lineImageWindows(p, durationMs: durationMs, exists: lineImageExists);
   if (pics.isNotEmpty) {
-    final g = StringBuffer('format=yuv420p[li_b0]');
-    var index = inputs.where((a) => a == '-i').length;
+    // Two lanes that take turns, so a picture can fade out while the next fades in (see stills.dart).
+    // Pictures are prepared by the renderer: 1134x2016 JPEG, already dimmed.
+    final lanes = [<Still>[], <Still>[]];
     for (var k = 0; k < pics.length; k++) {
-      final w = pics[k], len = (w.lengthMs / 1000).toStringAsFixed(3), st = (w.startMs / 1000).toStringAsFixed(3), en = (w.endMs / 1000).toStringAsFixed(3);
-      final fade = (lineImageFadeMs / 1000).toStringAsFixed(3), out = ((w.lengthMs - lineImageFadeMs) / 1000).toStringAsFixed(3);
-      inputs.addAll(['-loop', '1', '-framerate', '30', '-t', len, '-i', w.path]);
-      g.write(";[$index:v]scale=1134:2016:force_original_aspect_ratio=increase,crop=1134:2016,"
-          "crop=1080:1920:x='54*t/$len':y='96*t/$len',setsar=1,drawbox=x=0:y=0:w=iw:h=ih:color=black@$lineImageDim:t=fill,"
-          "format=yuva420p,fade=t=in:st=0:d=$fade:alpha=1,fade=t=out:st=$out:d=$fade:alpha=1,setpts=PTS+$st/TB[li_p$k];"
-          "[li_b$k][li_p$k]overlay=eof_action=pass:enable='between(t,$st,$en)'[li_b${k + 1}]");
-      index++;
+      final w = pics[k];
+      lanes[k % 2].add(Still(w.path, w.startMs, w.endMs, fadeInMs: lineImageFadeMs, fadeOutMs: lineImageFadeMs, panX: '54*P', panY: '96*P'));
     }
-    g.write(';[li_b${pics.length}]$subs,format=yuv420p[v]');
+    final g = StringBuffer('format=yuv420p[li_b0]');
+    var n = 0;
+    for (var l = 0; l < 2; l++) {
+      if (lanes[l].isEmpty) continue;
+      g.write(';${addLane(inputs, lanes[l], 'li_lane$l', workDir: workDir, totalMs: durationMs, padW: 1134, padH: 2016)}');
+      g.write(";[li_b$n][li_lane$l]overlay=eof_action=pass:enable='${laneEnable(lanes[l])}'[li_b${n + 1}]");
+      n++;
+    }
+    g.write(';[li_b$n]$subs,format=yuv420p[v]');
     tail = g.toString();
   }
   video = video.replaceFirst('@TAIL@', tail);

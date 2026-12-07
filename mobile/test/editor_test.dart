@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyrics_studio/editor_model.dart';
 import 'package:lyrics_studio/nature.dart';
+import 'package:lyrics_studio/stills.dart';
 
 EditorProject sample() => EditorProject(clips: [
       EditorClip(path: '/v/a.mp4', kind: 'video', sourceMs: 10000, outMs: 10000),
@@ -38,7 +40,8 @@ void main() {
     p.trim(0, 1000, 7000);
     final a = editorFfmpegArgs(p, '/o.mp4');
     expect(a.sublist(0, 7), ['-y', '-ss', '1.000', '-t', '6.000', '-i', '/v/a.mp4']);
-    expect(a, containsAllInOrder(['-loop', '1', '-framerate', '30', '-t', '4.000', '-i', '/v/p.jpg']));
+    expect(a, containsAllInOrder(['-i', '/v/p.jpg']));
+    expect(a, isNot(contains('-loop')), reason: 'photos are decoded once, not 30 times a second');
     final g = a[a.indexOf('-filter_complex') + 1];
     expect(g, contains('scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080'));
     expect(RegExp('aevalsrc=0').allMatches(g).length, 2, reason: 'photo and the clip without sound get silence');
@@ -48,14 +51,22 @@ void main() {
   });
 
   test('slideshow: segments cycle through the photos with crossfades', () {
-    final g = slideshowGraph(['/a.jpg', '/b.jpg', '/c.jpg', '/d.jpg'], 30000);
+    final lists = <String, String>{};
+    writeLaneList = (path, text) => lists[path] = text;
+    final inputs = <String>[];
+    final g = slideshowGraph(inputs, ['/a.jpg', '/b.jpg', '/c.jpg', '/d.jpg'], 30000, workDir: '/w');
     expect(slideSegMs(30000), 7000);
     expect(g.count, 5);
-    expect(g.inputs.where((x) => x.endsWith('.jpg')).toList(), ['/a.jpg', '/b.jpg', '/c.jpg', '/d.jpg', '/a.jpg']);
-    expect(RegExp('xfade').allMatches(g.filter).length, 4);
-    expect(g.filter, contains('offset=7.000'));
+    expect(inputs.where((x) => x == '-i').length, 2, reason: 'two lanes, however many slides');
+    List<String> files(String l) => [for (final m in RegExp(r"file '([^']+)'").allMatches(lists[l]!)) m[1]!];
+    String order(String l) => files(l).fold<List<String>>([], (o, f) => o.isNotEmpty && o.last == f ? o : (o..add(f))).join(',');
+    expect(order('/w/ss_even.ffconcat'), '/a.jpg,/c.jpg,/a.jpg,/w/gap_1188x2112.jpg', reason: 'slides 0, 2, 4 (filler after the end is cut)');
+    expect(order('/w/ss_odd.ffconcat'), '/w/gap_1188x2112.jpg,/b.jpg,/w/gap_1188x2112.jpg,/d.jpg,/w/gap_1188x2112.jpg', reason: 'slides 1, 3 over gaps');
+    expect(g.filter, contains('fade=t=in:st=7.000:d=1.000:alpha=1'));
+    expect(g.filter, contains("enable='between(t,7.000,15.000)+between(t,21.000,29.000)'"));
     expect(g.filter.trim().endsWith('[bg]'), isTrue);
-    expect(slideshowGraph(['/a.jpg'], 5000).filter, contains('[s0]null[bg]'));
+    expect(slideshowGraph(<String>[], ['/a.jpg'], 5000, workDir: '/w').filter, contains('[ss_even]format=yuv420p[bg]'));
+    writeLaneList = (path, text) => File(path).writeAsStringSync(text);
     expect(slideSegMs(10 * 60000), 10000, reason: 'long songs use longer slides (max 60)');
   });
 

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lyrics_studio/export_ass.dart';
 import 'package:lyrics_studio/line_images.dart';
 import 'package:lyrics_studio/project.dart';
+import 'package:lyrics_studio/stills.dart';
 import 'package:lyrics_studio/sync.dart';
 
 int parseAss(String t) {
@@ -50,7 +51,8 @@ void main() {
   test('FFmpeg arguments: image background and subtitle filter', () {
     final p = longIntro()..backgroundImage = '/img/bg.jpg';
     final a = ffmpegArgs(p: p, assPath: '/r/c.ass', fontsDir: '/r/fonts', output: '/o.mp4', durationMs: 120000, bgHex: '0x000000', accentHex: '0xffffff');
-    expect(a.sublist(0, 7), ['-y', '-loop', '1', '-framerate', '30', '-i', '/img/bg.jpg']);
+    expect(a.sublist(0, 3), ['-y', '-i', '/img/bg.jpg']);
+    expect(a[a.indexOf('-filter_complex') + 1], contains('loop=loop='), reason: 'the picture is decoded once');
     expect(a[a.indexOf('-filter_complex') + 1], contains("ass=filename='/r/c.ass':fontsdir='/r/fonts'"));
     expect(a.last, '/o.mp4');
   });
@@ -91,25 +93,31 @@ void main() {
   });
   test('FFmpeg: line pictures overlay the background under the lyrics; audio input index follows them', () {
     lineImageExists = (_) => true;
+    final lists = <String, String>{};
+    writeLaneList = (path, text) => lists[path] = text;
     for (final photos in [<String>[], ['/s/1.jpg', '/s/2.jpg']]) {
       final p = longIntro()..photos = photos;
       p.lines[2].image = '/img/break.jpg';
       final a = ffmpegArgs(p: p, assPath: '/r/c.ass', fontsDir: '/r/fonts', output: '/o.mp4', durationMs: 120000, bgHex: '0x000000', accentHex: '0xffffff');
       final graph = a[a.indexOf('-filter_complex') + 1];
       final inputs = [for (var i = 0; i < a.length; i++) if (a[i] == '-i') a[i + 1]];
-      final pic = inputs.indexOf('/img/break.jpg');
+      final pic = inputs.indexOf('/r/li_lane0.ffconcat');
       expect(pic, greaterThanOrEqualTo(0));
+      expect(lists['/r/li_lane0.ffconcat'], contains("file '/img/break.jpg'\nduration 0.100"));
+      expect(lists['/r/li_lane0.ffconcat']!.split('/img/break.jpg').length - 1, 34, reason: '3.4 s in 100 ms pieces (low memory)');
       expect(inputs.last, '/a.mp3');
       expect(a[a.indexOf('-map', a.indexOf('-map') + 1) + 1], '${inputs.length - 1}:a:0');
-      expect(graph, contains('[$pic:v]scale='));
-      expect(graph, contains("enable='between(t,50.000,53.400)'"));
-      expect(graph, contains('setpts=PTS+50.000/TB'));
+      expect(graph, contains('[$pic:v]format=yuva420p,fps=30,crop=1080:1920'));
+      expect(graph, contains("overlay=eof_action=pass:enable='between(t,50.000,53.400)'"));
+      expect(graph, contains('fade=t=in:st=50.000:d=0.400:alpha=1'));
       expect(graph.indexOf('overlay'), lessThan(graph.indexOf('ass=filename')), reason: 'lyrics are drawn on top of the picture');
       expect(graph, isNot(contains('@TAIL@')));
     }
     lineImageExists = (_) => false;
     final p = longIntro()..lines[2].image = '/gone.jpg';
+    lists.clear();
     final a = ffmpegArgs(p: p, assPath: '/r/c.ass', fontsDir: '/r/fonts', output: '/o.mp4', durationMs: 120000, bgHex: '0x000000', accentHex: '0xffffff');
     expect(a, isNot(contains('/gone.jpg')), reason: 'a deleted picture never breaks the export');
+    expect(lists, isEmpty);
   });
 }

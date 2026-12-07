@@ -106,7 +106,7 @@ List<String> editorFfmpegArgs(EditorProject p, String output) {
   final args = <String>['-y'];
   for (final c in p.clips) {
     if (c.isImage) {
-      args.addAll(['-loop', '1', '-framerate', '30', '-t', _s(c.durMs), '-i', c.path]);
+      args.addAll(['-i', c.path]); // decoded once, repeated in memory below (phone photos are large)
     } else {
       args.addAll(['-ss', _s(c.inMs), '-t', _s(c.durMs), '-i', c.path]);
     }
@@ -116,7 +116,8 @@ List<String> editorFfmpegArgs(EditorProject p, String output) {
   final g = StringBuffer(), cat = StringBuffer();
   for (var i = 0; i < p.clips.length; i++) {
     final c = p.clips[i];
-    g.write('[$i:v]scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p,trim=duration=${_s(c.durMs)},setpts=PTS-STARTPTS[v$i];');
+    final repeat = c.isImage ? 'loop=loop=${(c.durMs * 30 / 1000).ceil()}:size=1:start=0,setpts=N/30/TB' : 'fps=30';
+    g.write('[$i:v]scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p,$repeat,trim=duration=${_s(c.durMs)},setpts=PTS-STARTPTS[v$i];');
     if (!c.isImage && c.hasAudio && !c.muted && c.volume > 0) {
       g.write('[$i:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${c.volume.toStringAsFixed(2)},atrim=duration=${_s(c.durMs)},asetpts=PTS-STARTPTS[a$i];');
     } else {
@@ -131,5 +132,5 @@ List<String> editorFfmpegArgs(EditorProject p, String output) {
   } else {
     g.write(';[ca]anull[a]');
   }
-  return [...args, '-filter_complex', g.toString(), '-map', '[v]', '-map', '[a]', '-t', _s(p.durationMs), ...renderVideoCodecArgs(), ...renderAudioCodecArgs(), '-movflags', '+faststart', output];
+  return [...args, '-filter_complex', g.toString(), '-map', '[v]', '-map', '[a]', '-t', _s(p.durationMs), '-r', '30', ...renderVideoCodecArgs(), ...renderAudioCodecArgs(), '-movflags', '+faststart', output];
 }

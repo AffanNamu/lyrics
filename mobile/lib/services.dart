@@ -17,7 +17,9 @@ import 'editor_model.dart';
 import 'export_ass.dart';
 import 'letter_scene.dart';
 import 'nature.dart';
+import 'line_images.dart' show lineImageDim;
 import 'project.dart';
+import 'stills.dart';
 import 'vocal_detector.dart';
 
 abstract class StudioServices {
@@ -165,6 +167,39 @@ class DeviceServices implements StudioServices {
     return path;
   }
 
+  /// Shrinks every slideshow photo and line picture once to video size (see stills.dart), so the render keeps only
+  /// small pictures in memory. A picture that cannot be read is left out.
+  Future<void> _preparePictures(Project p, String work) async {
+    final dir = Directory('$work/pics');
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+    dir.createSync(recursive: true);
+    Future<bool> ff(List<String> args) async => ReturnCode.isSuccess(await (await FFmpegKit.executeWithArguments(args)).getReturnCode());
+    final done = <String, String?>{};
+    var n = 0;
+    Future<String?> prep(String src, int w, int h, double dim) async {
+      final key = '$src|$w|$dim';
+      if (done.containsKey(key)) return done[key];
+      final out = '${dir.path}/p${n++}.jpg';
+      return done[key] = File(src).existsSync() && await ff(prepareStillArgs(src, out, w, h, dim: dim)) ? out : null;
+    }
+
+    if (p.photos.isNotEmpty) {
+      await ff(gapPictureArgs(gapPicture(work, 1188, 2112), 1188, 2112));
+      final photos = <String>[];
+      for (final f in p.photos) {
+        final o = await prep(f, 1188, 2112, 0);
+        if (o != null) photos.add(o);
+      }
+      p.photos = photos;
+    }
+    if (p.lines.any((l) => l.image != null)) {
+      await ff(gapPictureArgs(gapPicture(work, 1134, 2016), 1134, 2016));
+      for (final l in p.lines) {
+        if (l.image != null) l.image = await prep(l.image!, 1134, 2016, lineImageDim);
+      }
+    }
+  }
+
   @override
   Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress}) async {
     // A picture that is really gone (deleted outside the app) is left out instead of failing the whole render.
@@ -172,6 +207,10 @@ class DeviceServices implements StudioServices {
     p.photos.removeWhere((f) => !File(f).existsSync());
     if (p.backgroundImage != null && !File(p.backgroundImage!).existsSync()) p.backgroundImage = null;
     final work = await _dir('render'), exports = await _dir('exports'), fontsDir = await _dir('render/fonts');
+    if (p.photos.isNotEmpty || p.lines.any((l) => l.image != null)) {
+      onStatus?.call('Preparing pictures…');
+      await _preparePictures(p, work.path);
+    }
     // Bundled fonts are copied out of the APK so libass can load them — no system fonts or downloads needed.
     for (final f in _fontFiles) {
       final out = File('${fontsDir.path}/$f');

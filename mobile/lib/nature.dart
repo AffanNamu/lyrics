@@ -4,6 +4,7 @@
 // - particles: animated in the preview by a painter, and in the export as vector drawings in the subtitle track.
 import 'dart:math' as math;
 import 'dart:ui';
+import 'stills.dart';
 
 class NatureTheme {
   const NatureTheme(this.id, this.name, this.description, this.sky, this.particle, this.style, {this.builtInPhotos = const []});
@@ -228,28 +229,35 @@ List<String> natureParticlesAss(NatureTheme n, int durMs) {
 // ---- export: photo slideshow ------------------------------------------------------------------------------------
 String _fx(String path) => path.replaceAll(r'\', '/').replaceAll(':', r'\:').replaceAll("'", r"\'");
 
-/// FFmpeg inputs and filter for the slideshow, ending in the label [bg]. Slide k shows photos[k % n] from k*seg
-/// with a [slideFadeMs] crossfade and a slow pan (alternating direction), 1080x1920 30 fps.
-({List<String> inputs, String filter, int count}) slideshowGraph(List<String> photos, int durMs) {
+/// FFmpeg inputs (added to [inputs]) and filter for the slideshow, ending in the label [bg]. Slide k shows
+/// photos[k % n] from k*seg with a [slideFadeMs] crossfade and a slow pan (alternating direction), 1080x1920 30 fps.
+/// Photos must be prepared as 1188x2112 JPEG. Two lanes (stills.dart): even slides form an always-opaque base
+/// (each held until the next even slide), odd slides fade in and out on top of it — one photo per lane in memory.
+({String filter, int count}) slideshowGraph(List<String> inputs, List<String> photos, int durMs, {required String workDir}) {
   final seg = slideSegMs(durMs), n = math.max(1, (durMs / seg).ceil());
-  final inputs = <String>[], f = StringBuffer();
-  final len = ((seg + slideFadeMs) / 1000).toStringAsFixed(3);
+  final len = seg + slideFadeMs;
+  final even = <Still>[], odd = <Still>[];
   for (var k = 0; k < n; k++) {
-    inputs.addAll(['-loop', '1', '-framerate', '30', '-t', len, '-i', photos[k % photos.length]]);
-    final pan = k.isEven ? "108*t/$len" : "108-108*t/$len";
-    f.write("[$k:v]scale=1188:2112:force_original_aspect_ratio=increase,crop=1188:2112,crop=1080:1920:x='$pan':y='96+48*sin(t/3)',setsar=1,fps=30,format=yuv420p[s$k];");
-  }
-  if (n == 1) {
-    f.write('[s0]null[bg]');
-  } else {
-    var prev = 's0';
-    for (var k = 1; k < n; k++) {
-      final out = k == n - 1 ? 'bg' : 'x$k';
-      f.write('[$prev][s$k]xfade=transition=fade:duration=${(slideFadeMs / 1000).toStringAsFixed(3)}:offset=${(k * seg / 1000).toStringAsFixed(3)}[$out]${k == n - 1 ? '' : ';'}');
-      prev = out;
+    final pan = k.isEven ? '108*P' : '108-108*P';
+    // Progress over the slide's own length (seg + fade), as before; the even base may be held longer.
+    final x = pan.replaceAll('P', 'min(1,(t-${(k * seg / 1000).toStringAsFixed(3)})/${(len / 1000).toStringAsFixed(3)})');
+    const y = '96+48*sin(t/3)';
+    final start = k * seg;
+    if (k.isEven) {
+      even.add(Still(photos[k % photos.length], start, k + 2 < n ? (k + 2) * seg : durMs, panX: x, panY: y));
+    } else {
+      final end = math.min(durMs, (k + 1) * seg + slideFadeMs);
+      odd.add(Still(photos[k % photos.length], start, end, fadeInMs: slideFadeMs, fadeOutMs: end < durMs ? slideFadeMs : 0, panX: x, panY: y));
     }
   }
-  return (inputs: inputs, filter: f.toString(), count: n);
+  final f = StringBuffer(addLane(inputs, even, 'ss_even', workDir: workDir, totalMs: durMs, padW: 1188, padH: 2112));
+  if (odd.isEmpty) {
+    f.write(';[ss_even]format=yuv420p[bg]');
+  } else {
+    f.write(';${addLane(inputs, odd, 'ss_odd', workDir: workDir, totalMs: durMs, padW: 1188, padH: 2112)}');
+    f.write(";[ss_even][ss_odd]overlay=eof_action=pass:enable='${laneEnable(odd)}',format=yuv420p[bg]");
+  }
+  return (filter: f.toString(), count: n);
 }
 
 String escapeFilterPath(String p) => _fx(p);
