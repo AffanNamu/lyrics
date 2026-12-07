@@ -7,6 +7,9 @@ import { Renderer, levelAt } from './render.js';
 import { audioBufferOf, mediaUrl } from './media.js';
 
 const even = n => Math.max(2, Math.round(n / 2) * 2);
+// Yield to the page without setTimeout: browsers slow timers in background tabs to 1 per second (later 1 per
+// minute), which nearly stopped renders when the user switched tabs. MessageChannel callbacks are not throttled.
+const yieldToPage = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 export const QUALITIES = { 720: 'HD 720p', 1080: 'Full HD 1080p', 480: 'Small 480p' };
 
 /** Which container/codec combinations this device can encode. */
@@ -153,6 +156,7 @@ export async function exportProject(project, media, opts, hooks = {}) {
   const cues = cuesOf(project).cues;   // identical timing to the preview
   let current = null, audioPos = 0; const chunk = mixed ? mixed.sampleRate : 0;
 
+  const baseTitle = typeof document !== 'undefined' ? document.title : '';
   try {
     await output.start();
     for (let i = 0; i < total; i++) {
@@ -167,7 +171,11 @@ export async function exportProject(project, media, opts, hooks = {}) {
       while (asrc && audioPos < mixed.length && audioPos / mixed.sampleRate <= t + 1) {
         const to = Math.min(mixed.length, audioPos + chunk); await asrc.add(sliceBuffer(mixed, audioPos, to)); audioPos = to;
       }
-      if (i % 3 === 0) { step((i + 1) / total, `Rendering frame ${i + 1} of ${total}`); hooks.onFrame?.(canvas); await new Promise(r => setTimeout(r)); }
+      if (i % 3 === 0) {
+        step((i + 1) / total, `Rendering frame ${i + 1} of ${total}`); hooks.onFrame?.(canvas);
+        if (typeof document !== 'undefined') document.title = `${Math.round((i + 1) / total * 100)}% · Rendering · LYRICS Studio`;
+        await yieldToPage();
+      }
     }
     while (asrc && audioPos < mixed.length) { const to = Math.min(mixed.length, audioPos + chunk); await asrc.add(sliceBuffer(mixed, audioPos, to)); audioPos = to; }
     step(1, 'Finishing file');
@@ -176,6 +184,7 @@ export async function exportProject(project, media, opts, hooks = {}) {
     try { await output.cancel(); } catch { /* ignore */ }
     throw err;
   } finally {
+    if (typeof document !== 'undefined') document.title = baseTitle;
     for (const fs of sources.values()) await fs.close();
   }
   return { blob: new Blob([output.target.buffer], { type: fmt.mime }), width: W, height: H, fps, duration: dur, ext: fmt.ext };
