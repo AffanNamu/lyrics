@@ -110,8 +110,8 @@ export class Renderer {
     ctx.restore(); ctx.save();
 
     // Optional per-line pictures: over the background/clips, under the vignette and lyrics.
-    if (opts.lyrics !== false && project.lyrics.some(l => l.image)) {
-      drawLineImages(ctx, W, H, t, lineImageWindows(project.lyrics, opts.cues || cuesOf(project).cues, dur * 1000), opts.getPhoto);
+    if (opts.lyrics !== false && project.lyrics.some(l => l.image || l.video)) {
+      drawLineImages(ctx, W, H, t, lineImageWindows(project.lyrics, opts.cues || cuesOf(project).cues, dur * 1000), opts.getPhoto, opts.getLineVideo);
     }
 
     const ov = project.overlay || {};

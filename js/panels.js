@@ -3,7 +3,8 @@ import { h, icon, $, fmtTime, fmtBytes, toast, modal, confirmDialog, downloadBlo
 import { store, duration, layout, ASPECTS, clipDur, cuesOf } from './store.js';
 import { isSynced, applyVocalStart, activeCue, shiftSynced } from './sync.js';
 import * as db from './db.js';
-import { importFile, kindOf } from './media.js';
+import { importFile, kindOf, mediaUrl } from './media.js';
+import { hasLineVideo, setLineVideo, clearLineVideo, MAX_LINE_VIDEO_MS, LINE_VIDEO_PICK_MS } from './line-images.js';
 import { TEMPLATES, applyTemplate, SAMPLE_LINES } from './templates.js';
 import { Renderer, FILTERS, TRANSITIONS } from './render.js';
 import { LYRIC_FX, FONTS } from './lyricfx.js';
@@ -342,19 +343,35 @@ export class Panels {
         h('button.chip', { title: 'Show every timed line 0.1 s later', onclick: () => this.shiftAll(100) }, 'Later 0.1s')) : null,
       synced ? h('button.btn.wide.ghost.danger-text', { onclick: () => this.resetTiming() }, 'Reset timing and sync again') : null);
   }
-  /** Optional picture for one lyric line: shown behind the words while that line is on screen. */
+  /**
+   * Optional picture or short video for one lyric line: shown behind the words while that line is on screen.
+   * Videos: users are told up to 5 seconds; up to 6 s is used whole, longer ones get a 5-second part chosen with a slider.
+   */
   lineImageButton(p, l) {
-    const m = l.image ? store.media.get(l.image) : null;
-    const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async e => {
+    const video = hasLineVideo(l), m = store.media.get(video ? l.video : l.image) || null;
+    const inp = h('input', { type: 'file', accept: 'image/*,video/*', hidden: true, onchange: async e => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-      try { const nm = await importFile(f, p.id); await db.putMedia(nm); store.media.set(nm.id, nm); l.image = nm.id; store.commit(); store.emit('media'); }
-      catch (err) { toast(err.message || 'Could not read ' + f.name, 'error'); }
+      try {
+        const nm = await importFile(f, p.id);
+        if (nm.kind === 'video') {
+          const durMs = Math.round(nm.duration * 1000);
+          let start = 0, len = durMs;
+          if (durMs > MAX_LINE_VIDEO_MS) {
+            start = await chooseClipPart(nm, durMs); if (start == null) return;
+            len = LINE_VIDEO_PICK_MS;
+          }
+          await db.putMedia(nm); store.media.set(nm.id, nm); setLineVideo(l, nm.id, start, len);
+        } else if (nm.kind === 'image') {
+          await db.putMedia(nm); store.media.set(nm.id, nm); clearLineVideo(l); l.image = nm.id;
+        } else throw new Error('Choose a picture or a video');
+        store.commit(); store.emit('media');
+      } catch (err) { toast(err.message || 'Could not read ' + f.name, 'error'); }
     } });
     if (!m) return h('span.line-img', null, inp,
-      h('button.icon-btn.sm', { title: 'Add a picture to this line (optional)', dataset: { lineImage: l.id }, onclick: () => inp.click() }, icon('image', 15)));
-    return h('span.line-img.has', null, inp,
-      h('button.line-thumb', { title: 'Change the picture for this line', dataset: { lineImage: l.id }, style: { backgroundImage: `url(${m.thumb})` }, onclick: () => inp.click() }),
-      h('button.icon-btn.xs', { title: 'Remove the picture', dataset: { removeLineImage: l.id }, onclick: () => { delete l.image; store.commit(); } }, icon('x', 11)));
+      h('button.icon-btn.sm', { title: 'Add a picture or a video (up to 5 seconds) to this line (optional)', dataset: { lineImage: l.id }, onclick: () => inp.click() }, icon('image', 15)));
+    return h('span.line-img.has' + (video ? '.video' : ''), null, inp,
+      h('button.line-thumb', { title: video ? `Video for this line (${(l.videoMs / 1000).toFixed(1)} s) — tap to change` : 'Change the picture for this line', dataset: { lineImage: l.id }, style: { backgroundImage: `url(${m.thumb})` }, onclick: () => inp.click() }),
+      h('button.icon-btn.xs', { title: video ? 'Remove the video' : 'Remove the picture', dataset: { removeLineImage: l.id }, onclick: () => { delete l.image; clearLineVideo(l); store.commit(); } }, icon('x', 11)));
   }
 
   /** Highlights the line under the playhead (called on every time update). */
@@ -474,3 +491,30 @@ export class Panels {
       actions);
   }
 }
+
+/** For a video longer than 6 s: pick which 5 seconds to use. Resolves the start (ms) or null if cancelled. */
+function chooseClipPart(m, durMs) {
+  return new Promise(res => {
+    const maxStart = Math.max(0, durMs - LINE_VIDEO_PICK_MS), sec = ms => (ms / 1000).toFixed(1) + ' s';
+    let start = 0, done = false;
+    const url = mediaUrl(m);
+    const v = h('video.clip-part-video', { src: url, muted: true, playsInline: true, autoplay: true });
+    v.muted = true;
+    v.addEventListener('timeupdate', () => { if (v.currentTime * 1000 >= start + LINE_VIDEO_PICK_MS || v.currentTime * 1000 < start - 300) v.currentTime = start / 1000; });
+    const range = h('b.clip-range', null, `${sec(0)} – ${sec(LINE_VIDEO_PICK_MS)}`);
+    const slider = h('input.clip-slider', { type: 'range', min: 0, max: maxStart, step: 100, value: 0, oninput: e => {
+      start = +e.target.value; range.textContent = `${sec(start)} – ${sec(start + LINE_VIDEO_PICK_MS)}`; v.currentTime = start / 1000; v.play().catch(() => {});
+    } });
+    const finish = (value, close) => { if (done) return; done = true; v.pause(); v.removeAttribute('src'); v.load(); close(); res(value); };
+    const dlg = modal(close => h('div.clip-part', null,
+      h('h3', 'Choose 5 seconds'),
+      h('p.muted', `This video is ${sec(durMs)} long. Line videos can be up to 5 seconds — slide to pick the part you want.`),
+      v, slider, range,
+      h('div.modal-actions', null,
+        h('button.btn', { onclick: () => finish(null, close) }, 'Cancel'),
+        h('button.btn.primary', { dataset: { useClipPart: '' }, onclick: () => finish(start, close) }, 'Use this part'))));
+    // Closing by tapping outside / Escape counts as cancel.
+    new MutationObserver((_, obs) => { if (!dlg.el.isConnected) { obs.disconnect(); finish(null, () => {}); } }).observe(document.body, { childList: true });
+  });
+}
+

@@ -5,6 +5,7 @@ import { clamp } from './util.js';
 import { layout, duration, cuesOf } from './store.js';
 import { Renderer, levelAt } from './render.js';
 import { audioBufferOf, mediaUrl } from './media.js';
+import { lineImageWindows, clipPositionAt } from './line-images.js';
 
 const even = n => Math.max(2, Math.round(n / 2) * 2);
 // Yield to the page without setTimeout: browsers slow timers in background tabs to 1 per second (later 1 per
@@ -68,12 +69,13 @@ function sliceBuffer(buf, from, to) {
 
 /** Frame access for one source video during export: fast WebCodecs decode, with <video> seeking as fallback. */
 class FrameSource {
-  constructor(m) { this.m = m; this.iters = new Map(); this.last = null; }
+  /** size {w, h}: decode straight to that size (cover-cropped), so big phone videos stay small in memory. */
+  constructor(m, size = null) { this.m = m; this.size = size; this.iters = new Map(); this.last = null; }
   async init() {
     try {
       this.input = new MB.Input({ source: new MB.BlobSource(this.m.blob), formats: MB.ALL_FORMATS });
       const track = await this.input.getPrimaryVideoTrack();
-      if (track && await track.canDecode()) { this.sink = new MB.CanvasSink(track, { poolSize: 3 }); this.first = await track.getFirstTimestamp(); }
+      if (track && await track.canDecode()) { this.sink = new MB.CanvasSink(track, this.size ? { poolSize: 3, width: this.size.w, height: this.size.h, fit: 'cover' } : { poolSize: 3 }); this.first = await track.getFirstTimestamp(); }
     } catch { this.sink = null; }
     if (!this.sink) {
       const v = this.video = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = mediaUrl(this.m);
@@ -164,6 +166,30 @@ export async function exportProject(project, media, opts, hooks = {}) {
     else if (String(id).startsWith('assets/')) images.set(id, await new Promise((res, rej) => { const im = new Image(); im.onload = () => res({ img: im, w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => rej(new Error('Missing template photo ' + id)); im.src = id; }));
   }
   const getPhoto = id => images.get(id) || null;
+  // Line videos: one decoder per line, opened when the line appears and closed when it is gone, so only one or two
+  // are open at a time however many lines have videos. Every frame of the window is pulled in order.
+  const cues = cuesOf(project).cues;   // identical timing to the preview
+  const lineVids = lineImageWindows(project.lyrics, cues, dur * 1000).filter(w => w.video && media.get(w.video));
+  const lvOpen = new Map(), lvFrame = new Map();
+  const getLineVideo = w => lvFrame.get(w.lineId) || null;
+  async function lineVideoFrames(t) {
+    const tMs = t * 1000;
+    for (const w of lineVids) {
+      const on = tMs >= w.startMs && tMs < w.endMs;
+      if (!on) {
+        if (lvOpen.has(w.lineId)) { await lvOpen.get(w.lineId).close(); lvOpen.delete(w.lineId); lvFrame.delete(w.lineId); }
+        continue;
+      }
+      let fs = lvOpen.get(w.lineId);
+      if (!fs) {
+        fs = new FrameSource(media.get(w.video), { w: W, h: H }); await fs.init();
+        const times = [];
+        for (let k = Math.ceil(w.startMs * fps / 1000); k / fps * 1000 < w.endMs && k < total; k++) if (k / fps * 1000 >= w.startMs) times.push(clipPositionAt(w, k / fps * 1000) / 1000);
+        fs.plan(w.lineId, times); lvOpen.set(w.lineId, fs);
+      }
+      lvFrame.set(w.lineId, await fs.frame(w.lineId, clipPositionAt(w, tMs) / 1000));
+    }
+  }
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d', { alpha: false }), renderer = new Renderer();
   const output = new MB.Output({
@@ -178,7 +204,6 @@ export async function exportProject(project, media, opts, hooks = {}) {
   output.addVideoTrack(vsrc, { frameRate: fps });
   let asrc = null;
   if (mixed) { asrc = new MB.AudioBufferSource({ codec: fmt.audio, bitrate: Q.audioBps }); output.addAudioTrack(asrc); }
-  const cues = cuesOf(project).cues;   // identical timing to the preview
   let current = null, audioPos = 0; const chunk = mixed ? mixed.sampleRate : 0;
 
   const baseTitle = typeof document !== 'undefined' ? document.title : '';
@@ -191,7 +216,8 @@ export async function exportProject(project, media, opts, hooks = {}) {
         const c = s.e.clip;
         current = c.kind === 'image' ? images.get(c.mediaId) : await sources.get(c.id)?.frame(c.id, s.st);
       }
-      renderer.render(ctx, W, H, project, t, () => current, { level: levelAt(project, media, t), dur, cues, getPhoto });
+      if (lineVids.length) await lineVideoFrames(t);
+      renderer.render(ctx, W, H, project, t, () => current, { level: levelAt(project, media, t), dur, cues, getPhoto, getLineVideo });
       await vsrc.add(t, 1 / fps);
       while (asrc && audioPos < mixed.length && audioPos / mixed.sampleRate <= t + 1) {
         const to = Math.min(mixed.length, audioPos + chunk); await asrc.add(sliceBuffer(mixed, audioPos, to)); audioPos = to;
@@ -211,6 +237,7 @@ export async function exportProject(project, media, opts, hooks = {}) {
   } finally {
     if (typeof document !== 'undefined') document.title = baseTitle;
     for (const fs of sources.values()) await fs.close();
+    for (const fs of lvOpen.values()) await fs.close();
   }
   return { blob: new Blob([output.target.buffer], { type: fmt.mime }), width: W, height: H, fps, duration: dur, ext: fmt.ext };
 }

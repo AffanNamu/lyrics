@@ -228,6 +228,10 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 .lyric-row .input{height:34px;padding:0 9px;flex:1;min-width:0}
 .lyric-row .line-img{position:relative;flex:none;display:inline-flex}
 .lyric-row .line-thumb{width:30px;height:30px;border-radius:7px;background:var(--surface2) center/cover no-repeat;border:1px solid var(--accent)}
+.lyric-row .line-img.video .line-thumb::after{content:'▶';display:grid;place-items:center;height:100%;font-size:11px;color:#fff;text-shadow:0 0 3px #000}
+.clip-part video{display:block;width:160px;height:284px;object-fit:cover;margin:10px auto;border-radius:10px;background:#000}
+.clip-part .clip-slider{width:100%}
+.clip-part .clip-range{display:block;text-align:center;margin:4px 0 8px}
 .lyric-row .line-img .icon-btn.xs{position:absolute;top:-6px;right:-6px;width:16px;height:16px;border-radius:50%;background:var(--surface3);color:var(--text)}
 .sync-mode{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding-top:6px}
 .sync-prev,.sync-after{color:var(--dim);font-size:13px;min-height:20px}
