@@ -6,3 +6,6 @@ mobile/build/
 mobile/android/
 mobile/pubspec.lock
 *.iml
+
+# The background-render plugin ships Android source code (the app folders above are generated).
+!mobile/plugins/background_render/android/
