@@ -46,7 +46,6 @@ class FakeServices implements StudioServices {
     return '/fake/exports/edit.mp4';
   }
 
-  @override
   int probeMs = 10000;
   @override
   Future<({int durationMs, bool hasAudio})> probe(String path) async => (durationMs: probeMs, hasAudio: true);
