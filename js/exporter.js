@@ -10,6 +10,12 @@ const even = n => Math.max(2, Math.round(n / 2) * 2);
 // Yield to the page without setTimeout: browsers slow timers in background tabs to 1 per second (later 1 per
 // minute), which nearly stopped renders when the user switched tabs. MessageChannel callbacks are not throttled.
 const yieldToPage = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+/** Video quality levels for export (the app has the same three: mobile/lib/compress.dart renderQualities). */
+export const EXPORT_QUALITIES = {
+  standard: { name: 'Standard', note: 'Smaller file · WhatsApp, status', bpp: 0.056, maxBps: 3.5e6, audioBps: 128000 },
+  high: { name: 'High', note: 'Recommended · sharp on any screen', bpp: 0.1, maxBps: 8e6, audioBps: 192000 },
+  best: { name: 'Best', note: 'Maximum quality · biggest file', bpp: 0.16, maxBps: 14e6, audioBps: 256000 },
+};
 export const QUALITIES = { 720: 'HD 720p', 1080: 'Full HD 1080p', 480: 'Small 480p' };
 
 /** Which container/codec combinations this device can encode. */
@@ -165,12 +171,13 @@ export async function exportProject(project, media, opts, hooks = {}) {
     target: new MB.BufferTarget(),
   });
   // Smaller files by default: about 5 Mbps at 1080p30, never above 6 Mbps per 30 fps (same ceiling as the app).
-  // Comes out already compressed (like the app's renders): ~3.5 Mbps at 1080p 30 fps instead of ~5 Mbps.
-  const bitrate = opts.bitrate || Math.round(Math.min(W * H * fps * 0.056, 3.5e6 * fps / 30));
+  // Quality chosen in the export dialog (same three levels as the app). Bits per pixel and a ceiling per level.
+  const Q = EXPORT_QUALITIES[opts.quality] || EXPORT_QUALITIES.high;
+  const bitrate = opts.bitrate || Math.round(Math.min(W * H * fps * Q.bpp, Q.maxBps * fps / 30));
   const vsrc = new MB.CanvasSource(canvas, { codec: fmt.video, bitrate, keyFrameInterval: 2 });
   output.addVideoTrack(vsrc, { frameRate: fps });
   let asrc = null;
-  if (mixed) { asrc = new MB.AudioBufferSource({ codec: fmt.audio, bitrate: 128000 }); output.addAudioTrack(asrc); }
+  if (mixed) { asrc = new MB.AudioBufferSource({ codec: fmt.audio, bitrate: Q.audioBps }); output.addAudioTrack(asrc); }
   const cues = cuesOf(project).cues;   // identical timing to the preview
   let current = null, audioPos = 0; const chunk = mixed ? mixed.sampleRate : 0;
 

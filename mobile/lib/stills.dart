@@ -95,7 +95,7 @@ List<String> prepareStillArgs(String src, String out, int w, int h, {double dim 
       '-y', '-i', src, '-frames:v', '1',
       '-vf', 'scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,setsar=1'
           '${dim > 0 ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black@${dim.toStringAsFixed(2)}:t=fill' : ''},format=yuvj420p',
-      '-q:v', '3', out,
+      '-q:v', '2', out, // high JPEG quality: these pictures fill the screen
     ];
 
 /// The filler picture for the gaps in a lane (never shown).

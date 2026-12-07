@@ -47,12 +47,28 @@ int estimateCompressedBytes(CompressLevel l, int durationMs, int originalBytes) 
 String fmtBytes(int b) => b >= 1000000000 ? '${(b / 1e9).toStringAsFixed(2)} GB' : b >= 1000000 ? '${(b / 1e6).toStringAsFixed(b >= 1e8 ? 0 : 1)} MB' : '${(b / 1e3).round()} KB';
 
 /// Encoder settings for every render (lyric videos and the Video Editor): good quality, smaller files.
-/// Renders come out already compressed: measured on a real 1080x1920 photo lyric video, crf 26 + preset medium is
-/// 21% smaller than the old faster/crf 23 at the same measured quality (SSIM 0.991, PSNR 47 dB, which looks the same
-/// as a near-lossless reference). The bitrate ceiling keeps busy scenes in check: 3.5 Mbps for lyric videos,
-/// 5 Mbps for the Video Editor (camera footage).
-List<String> renderVideoCodecArgs({int maxKbps = 3500}) =>
-    ['-c:v', 'libx264', '-preset', 'medium', '-crf', '26', '-maxrate', '${maxKbps}k', '-bufsize', '${maxKbps * 2}k', '-pix_fmt', 'yuv420p'];
+/// Render quality the user picks before exporting (remembered). All are H.264 "capped quality": the file is only as
+/// big as the picture needs, never above the ceiling. Measured on a real 1080x1920 photo lyric video (per minute):
+/// Standard 8.1 MB (SSIM 0.991), High 12.7 MB (0.995), Best 17 MB (0.996); the old single setting was 10.3 MB (0.992).
+class RenderQuality {
+  const RenderQuality(this.id, this.name, this.note, {required this.crf, required this.maxKbps, required this.audioKbps});
+  final String id, name, note;
+  final int crf, maxKbps, audioKbps;
+}
 
-/// 128 kbps AAC: transparent for songs on phone speakers and headphones.
-List<String> renderAudioCodecArgs() => ['-c:a', 'aac', '-b:a', '128k'];
+const renderQualities = <RenderQuality>[
+  RenderQuality('standard', 'Standard', 'Smaller file · WhatsApp, status', crf: 26, maxKbps: 3500, audioKbps: 128),
+  RenderQuality('high', 'High', 'Recommended · sharp on any screen', crf: 21, maxKbps: 8000, audioKbps: 192),
+  RenderQuality('best', 'Best', 'Maximum quality · biggest file', crf: 18, maxKbps: 14000, audioKbps: 256),
+];
+const defaultRenderQuality = 'high';
+RenderQuality renderQuality(String? id) => renderQualities.firstWhere((q) => q.id == id, orElse: () => renderQualities[1]);
+
+/// Encoder settings for renders (lyric videos and the Video Editor). Camera footage ([camera]) gets a 40% higher
+/// ceiling because real video has more detail and motion than lyrics over photos.
+List<String> renderVideoCodecArgs([RenderQuality? quality, bool camera = false]) {
+  final q = quality ?? renderQuality(defaultRenderQuality), max = camera ? (q.maxKbps * 1.4).round() : q.maxKbps;
+  return ['-c:v', 'libx264', '-preset', 'medium', '-crf', '${q.crf}', '-maxrate', '${max}k', '-bufsize', '${max * 2}k', '-pix_fmt', 'yuv420p'];
+}
+
+List<String> renderAudioCodecArgs([RenderQuality? quality]) => ['-c:a', 'aac', '-b:a', '${(quality ?? renderQuality(defaultRenderQuality)).audioKbps}k'];

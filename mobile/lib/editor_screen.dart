@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 import 'editor_model.dart';
 import 'library.dart';
 import 'pick_source.dart';
+import 'quality_picker.dart';
 import 'lyrics_format.dart' show newId;
 import 'services.dart';
 import 'videos_screen.dart';
@@ -319,12 +320,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _export() async {
     if (p.clips.isEmpty) return;
+    final quality = await showExportQualitySheet(context);
+    if (quality == null || !mounted) return;
     setState(() {
       playing = false;
       exportProgress = 0;
     });
     try {
-      final out = await widget.services.renderEditor(p, onProgress: (f) => mounted ? setState(() => exportProgress = f) : null);
+      final out = await widget.services.renderEditor(p, quality: quality, onProgress: (f) => mounted ? setState(() => exportProgress = f) : null);
       final (w, h) = p.size;
       final rec = ExportRecord(id: newId(), path: out, title: p.title, kind: 'editor', projectId: p.id, createdAt: DateTime.now(), durationMs: p.durationMs, width: w, height: h);
       await Library.instance.add(rec); // recorded even if the user has left this screen

@@ -100,7 +100,7 @@ String _s(int ms) => (ms / 1000).toStringAsFixed(3);
 
 /// FFmpeg arguments that join all clips (trimmed, fitted to the frame with black bars, 30 fps) with their sound,
 /// optionally mixed with a music track, into one MP4.
-List<String> editorFfmpegArgs(EditorProject p, String output) {
+List<String> editorFfmpegArgs(EditorProject p, String output, {RenderQuality? quality}) {
   if (p.clips.isEmpty) throw ArgumentError('No clips');
   final (w, h) = p.size;
   final args = <String>['-y'];
@@ -132,5 +132,5 @@ List<String> editorFfmpegArgs(EditorProject p, String output) {
   } else {
     g.write(';[ca]anull[a]');
   }
-  return [...args, '-filter_complex', g.toString(), '-map', '[v]', '-map', '[a]', '-t', _s(p.durationMs), '-r', '30', ...renderVideoCodecArgs(maxKbps: 5000), ...renderAudioCodecArgs(), '-movflags', '+faststart', output];
+  return [...args, '-filter_complex', g.toString(), '-map', '[v]', '-map', '[a]', '-t', _s(p.durationMs), '-r', '30', ...renderVideoCodecArgs(quality, true), ...renderAudioCodecArgs(quality), '-movflags', '+faststart', output];
 }

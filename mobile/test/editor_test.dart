@@ -48,7 +48,7 @@ void main() {
     expect(g, contains('concat=n=3:v=1:a=1[v][ca]'));
     expect(g, contains('amix=inputs=2:duration=first'));
     expect(a[a.indexOf('-t', 20) + 1], '16.000');
-    expect(a, containsAllInOrder(['-crf', '26', '-maxrate', '5000k']), reason: 'camera footage gets a higher ceiling than lyric videos');
+    expect(a, containsAllInOrder(['-crf', '21', '-maxrate', '11200k']), reason: 'camera footage gets a higher ceiling than lyric videos');
   });
 
   test('slideshow: segments cycle through the photos with crossfades', () {

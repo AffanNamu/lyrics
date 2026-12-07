@@ -36,8 +36,10 @@ class FakeServices implements StudioServices {
   Future<String?> saveVideo(String path, String name) async => '/fake/saved/$name';
   @override
   Future<void> share(String path, String title) async {}
+  String? renderedQuality;
   @override
-  Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress}) async {
+  Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress, String quality = defaultRenderQuality}) async {
+    renderedQuality = quality;
     onProgress?.call(0.5);
     editorRendered = p;
     return '/fake/exports/edit.mp4';
@@ -72,7 +74,8 @@ class FakeServices implements StudioServices {
   }
 
   @override
-  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress}) async {
+  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress, String quality = defaultRenderQuality}) async {
+    renderedQuality = quality;
     rendered = p;
     renderedAss = buildAss(p);
     onProgress?.call(0.4);
@@ -203,6 +206,7 @@ void main() {
     await reveal(tester, find.byKey(const Key('shiftLater')));
     await tester.tap(find.byKey(const Key('shiftLater')));
     await settle(tester);
+    await reveal(tester, find.text('0:15.1'));
     expect(find.text('0:15.1'), findsWidgets, reason: 'shift all +0.1 s moves the vocal start and lines');
   });
 
@@ -464,6 +468,12 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('exportEdit')));
     await settle(tester);
+    expect(find.byKey(const Key('qualityPicker')), findsOneWidget, reason: 'quality is chosen before exporting');
+    await tester.tap(find.byKey(const Key('quality-best')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('startExport')));
+    await settle(tester);
+    expect(svc.renderedQuality, 'best');
     final p = svc.editorRendered!;
     expect(p.clips.length, 3, reason: 'video split in two + photo (duplicate then delete)');
     expect(p.durationMs, 14000);
@@ -536,12 +546,15 @@ void main() {
     expect(find.textContaining('Photo slideshow (12/$maxPhotos)'), findsOneWidget, reason: 'more than 6 photos allowed');
     await tester.tap(find.text('Studio'));
     await settle(tester);
+    await reveal(tester, find.byKey(const Key('qualityPicker')));
+    expect(find.text('Recommended · sharp on any screen'), findsOneWidget);
     await reveal(tester, find.byKey(const Key('noLyricsHint')));
     expect(find.textContaining('your 12 photos with the song'), findsOneWidget);
     await reveal(tester, find.byKey(const Key('render')));
     await tester.tap(find.byKey(const Key('render')));
     await settle(tester);
     expect(svc.rendered, isNotNull, reason: 'no lyrics is not an error');
+    expect(svc.renderedQuality, 'high', reason: 'High is the default quality');
     expect(svc.rendered!.photos.length, 12);
     expect(svc.renderedAss, isNot(contains('Dialogue:')), reason: 'nothing written on screen');
     expect(Library.instance.videos.length, 1);
@@ -551,6 +564,10 @@ void main() {
   testWidgets('lyrics written but not timed: asks before exporting without them', (tester) async {
     final (_, svc) = await openStudio(tester);
     svc.renderFails = false;
+    await reveal(tester, find.byKey(const Key('qualityPicker')));
+    await tester.tap(find.byKey(const Key('quality-standard')));
+    await settle(tester);
+    expect(find.text('Smaller file · WhatsApp, status'), findsOneWidget);
     await reveal(tester, find.byKey(const Key('render')));
     await tester.tap(find.byKey(const Key('render')));
     await settle(tester);
@@ -563,6 +580,8 @@ void main() {
     await tester.tap(find.byKey(const Key('noLyricsExport')));
     await settle(tester);
     expect(svc.rendered, isNotNull);
+    expect(svc.renderedQuality, 'standard', reason: 'the chosen quality is used');
+    expect((await SharedPreferences.getInstance()).getString('renderQuality'), 'standard', reason: 'and remembered');
     expect(Library.instance.videos.length, 1);
   });
 }

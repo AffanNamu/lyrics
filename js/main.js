@@ -183,7 +183,8 @@ async function exportDialog() {
   player.pause(); await saveNow();
   const ex = await import('./exporter.js');
   const formats = await ex.exportFormats(p.width, p.height);
-  const opts = { height: 1080, fps: 30, format: formats[0] }, signal = { cancelled: false };
+  let savedQ = 'high'; try { savedQ = localStorage.getItem('renderQuality') || 'high'; } catch { /* private mode */ }
+  const opts = { height: 1080, fps: 30, format: formats[0], quality: ex.EXPORT_QUALITIES[savedQ] ? savedQ : 'high' }, signal = { cancelled: false };
   const m = modal(close => {
     const root = h('div.export');
     const setup = () => {
@@ -199,10 +200,13 @@ async function exportDialog() {
         h('p.muted', `${fmtTime(duration(p), false)} · ${p.aspect} · rendered entirely on this device, no internet needed.`),
         pick('Resolution', [[1080, '1080p'], [720, '720p'], [480, '480p']], 'height'),
         pick('Frame rate', [[24, '24 fps'], [30, '30 fps'], [60, '60 fps']], 'fps'),
+        pick('Quality', Object.entries(ex.EXPORT_QUALITIES).map(([k, q]) => [k, q.name]), 'quality'),
+        h('p.hint', 'Standard = smaller file · High = recommended · Best = maximum quality, biggest file'),
         pick('File type', formats.map(f => [f, f.label]), 'format'),
         h('div.modal-actions', null, h('button.btn', { onclick: close }, 'Cancel'), h('button.btn.primary', { onclick: run }, icon('download', 16), 'Export')));
     };
     const run = async () => {
+      try { localStorage.setItem('renderQuality', opts.quality); } catch { /* private mode */ }
       const cv = h('canvas.export-preview', { width: 2, height: 2 }), bar = h('i'), label = h('p.muted', 'Starting…'), pct = h('b', '0%');
       root.replaceChildren(h('h3', 'Exporting…'), cv, h('div.progress', null, bar), h('div.progress-row', null, label, pct),
         h('p.hint', 'Keep this screen open until the export finishes.'),

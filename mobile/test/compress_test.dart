@@ -35,7 +35,12 @@ void main() {
   test('renders use the smaller-file encoder settings automatically', () {
     final p = Project('p', 't', durationMs: 10000, audioPath: '/a.mp3', lines: [LyricLine(id: 'a', text: 'x', startMs: 0)]);
     final a = ffmpegArgs(p: p, assPath: '/c.ass', fontsDir: '/f', output: '/o.mp4', durationMs: 10000, bgHex: '0x000000', accentHex: '0xffffff');
-    expect(a, containsAllInOrder(['-preset', 'medium', '-crf', '26', '-maxrate', '3500k']));
-    expect(a, containsAllInOrder(['-b:a', '128k']));
+    expect(a, containsAllInOrder(['-preset', 'medium', '-crf', '21', '-maxrate', '8000k']), reason: 'High is the default');
+    expect(a, containsAllInOrder(['-b:a', '192k']));
+    final s = ffmpegArgs(p: p, assPath: '/c.ass', fontsDir: '/f', output: '/o.mp4', durationMs: 10000, bgHex: '0x000000', accentHex: '0xffffff', quality: renderQuality('standard'));
+    expect(s, containsAllInOrder(['-crf', '26', '-maxrate', '3500k', '-b:a', '128k']));
+    final b = ffmpegArgs(p: p, assPath: '/c.ass', fontsDir: '/f', output: '/o.mp4', durationMs: 10000, bgHex: '0x000000', accentHex: '0xffffff', quality: renderQuality('best'));
+    expect(b, containsAllInOrder(['-crf', '18', '-maxrate', '14000k', '-b:a', '256k']));
+    expect(renderQuality('nonsense').id, 'high');
   });
 }

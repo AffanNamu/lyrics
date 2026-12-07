@@ -32,8 +32,8 @@ abstract class StudioServices {
   Future<String?> saveVideo(String path, String name);
   Future<void> share(String path, String title);
   Future<DetectionResult> detect(Project p, {void Function(double)? onProgress, bool Function()? cancelled});
-  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress});
-  Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress});
+  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress, String quality = defaultRenderQuality});
+  Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress, String quality = defaultRenderQuality});
   Future<({int durationMs, bool hasAudio})> probe(String path);
 
   /// Re-encodes [input] smaller (see compress.dart) and returns the new file, or null if it would not be smaller.
@@ -214,12 +214,12 @@ class DeviceServices implements StudioServices {
   }
 
   @override
-  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress}) async {
+  Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress, String quality = defaultRenderQuality}) async {
     // Started here (while the app is on screen, as iOS requires) so leaving during "Preparing pictures…" is fine too.
     await BackgroundRender.start('Rendering ${p.title.isEmpty ? 'your lyric video' : p.title}', subtitle: 'Preparing…');
     var ok = false;
     try {
-      final out = await _render(p, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex, onStatus: onStatus, onProgress: onProgress);
+      final out = await _render(p, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex, onStatus: onStatus, onProgress: onProgress, quality: quality);
       ok = true;
       return out;
     } finally {
@@ -227,7 +227,7 @@ class DeviceServices implements StudioServices {
     }
   }
 
-  Future<String> _render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress}) async {
+  Future<String> _render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress, required String quality}) async {
     // A picture that is really gone (deleted outside the app) is left out instead of failing the whole render.
     p = Project.fromJson(p.toJson());
     p.photos.removeWhere((f) => !File(f).existsSync());
@@ -254,16 +254,16 @@ class DeviceServices implements StudioServices {
       sceneBg = await _png('${work.path}/nature_bg.png', (c, s) => paintNatureSky(c, s, natureOf(p.theme)!));
     }
     onStatus?.call('Rendering 1080 × 1920 MP4 on this phone…');
-    await _run(ffmpegArgs(letterBg: letterBg, sceneBg: sceneBg, p: p, assPath: assFile.path, fontsDir: fontsDir.path, output: output, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex),
+    await _run(ffmpegArgs(letterBg: letterBg, sceneBg: sceneBg, p: p, assPath: assFile.path, fontsDir: fontsDir.path, output: output, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex, quality: renderQuality(quality)),
         durationMs, onProgress, background: false);
     if (!File(output).existsSync()) throw Exception('The video file was not created.');
     return output;
   }
 
   @override
-  Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress}) async {
+  Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress, String quality = defaultRenderQuality}) async {
     final out = '${(await _dir('exports')).path}/edit_${p.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
-    await _run(editorFfmpegArgs(p, out), p.durationMs, onProgress, title: 'Exporting your edit');
+    await _run(editorFfmpegArgs(p, out, quality: renderQuality(quality)), p.durationMs, onProgress, title: 'Exporting your edit');
     if (!File(out).existsSync()) throw Exception('The video file was not created.');
     return out;
   }

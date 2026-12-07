@@ -134,7 +134,7 @@ String stillLoop(int ms) {
   return 'loop=loop=${frames - 1}:size=1:start=0,setpts=N/30/TB';
 }
 
-List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, required String assPath, required String fontsDir, required String output, required int durationMs, required String bgHex, required String accentHex}) {
+List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, required String assPath, required String fontsDir, required String output, required int durationMs, required String bgHex, required String accentHex, RenderQuality? quality}) {
   final secs = (durationMs / 1000).toStringAsFixed(2);
   final workDir = File(assPath).parent.path; // the render work folder (picture lanes are written there)
   final subs = "ass=filename='${_fx(assPath)}':fontsdir='${_fx(fontsDir)}'";
@@ -190,8 +190,8 @@ List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, 
   return [
     '-y', ...inputs, '-i', p.audioPath!, //
     '-filter_complex', video, '-map', '[v]', '-map', '$audioIndex:a:0',
-    '-t', secs, '-r', '30', ...renderVideoCodecArgs(),
-    ...renderAudioCodecArgs(), '-shortest', '-movflags', '+faststart', output,
+    '-t', secs, '-r', '30', ...renderVideoCodecArgs(quality),
+    ...renderAudioCodecArgs(quality), '-shortest', '-movflags', '+faststart', output,
   ];
 }
 

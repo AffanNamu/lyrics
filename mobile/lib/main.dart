@@ -9,11 +9,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_paths.dart';
+import 'compress.dart' show defaultRenderQuality;
 import 'export_ass.dart' show hiddenLineCount;
 import 'letter_scene.dart';
 import 'library.dart';
 import 'line_images.dart';
 import 'pick_source.dart';
+import 'quality_picker.dart';
 import 'nature.dart';
 import 'videos_screen.dart';
 import 'shell.dart';
@@ -143,6 +145,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
   bool loading = true, rendering = false;
   double? renderProgress;
   String renderStatus = '';
+  String quality = defaultRenderQuality; // remembered choice, loaded in initState
   Timer? saveTimer;
   final undo = <String>[], redo = <String>[];
   String _snapshot = '';
@@ -162,6 +165,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     _ticker.start();
     _posSub = player.positionStream.listen((d) => clock.value = d.inMilliseconds);
     _load();
+    loadRenderQuality().then((q) => mounted ? setState(() => quality = q) : null);
   }
 
   @override
@@ -546,7 +550,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
       if (dur <= 0) dur = (await svc.probe(p.audioPath!)).durationMs; // without lyrics the length comes only from the song
       if (dur <= 0) throw Exception('Could not read the length of this song. Try importing it again.');
       final out = await svc.render(p, durationMs: dur, bgHex: hex(t.colors.first), accentHex: hex(t.colors[1]),
-          onStatus: (s) => mounted ? setState(() => renderStatus = s) : null, onProgress: (f) => mounted ? setState(() => renderProgress = f) : null);
+          onStatus: (s) => mounted ? setState(() => renderStatus = s) : null, onProgress: (f) => mounted ? setState(() => renderProgress = f) : null, quality: quality);
       // Recorded straight away, even if the user has left this screen: it will be in My Videos.
       final rec = ExportRecord(id: newId(), path: out, title: p.title, kind: 'lyrics', projectId: p.id, createdAt: DateTime.now(), durationMs: dur);
       await Library.instance.add(rec);
@@ -690,6 +694,8 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
         ]),
       if (r.syncedCount > 0) Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _resetTiming, child: const Text('Reset timing and sync again', style: TextStyle(color: Colors.redAccent)))),
       _heading('04', 'EXPORT'),
+      if (!rendering) QualityPicker(value: quality, onChanged: (v) => setState(() => quality = v)),
+      if (!rendering) const SizedBox(height: 12),
       FilledButton.icon(
           key: const Key('render'),
           onPressed: rendering ? null : _render,
