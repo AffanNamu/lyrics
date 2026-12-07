@@ -46,7 +46,7 @@ class _SlideshowLayerState extends State<SlideshowLayer> with SingleTickerProvid
   @override
   Widget build(BuildContext context) {
     if (widget.photos.isEmpty) return const SizedBox();
-    final t = widget.tMs ?? own, seg = slideSegMs(widget.durationMs > 0 ? widget.durationMs : 180000);
+    final t = widget.tMs ?? own, seg = slideSegMs(widget.durationMs > 0 ? widget.durationMs : 180000, widget.photos.length);
     final k = t ~/ seg, local = t - k * seg;
     final progress = (seg + slideFadeMs) == 0 ? 0.0 : (local / (seg + slideFadeMs)).clamp(0.0, 1.0);
     final fade = k > 0 && local < slideFadeMs ? local / slideFadeMs : 1.0;

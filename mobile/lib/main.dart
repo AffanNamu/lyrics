@@ -510,8 +510,21 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     if (p == null) return;
     if (p.audioPath == null) return _toast('Import a song before exporting.');
     final r = p.resolve();
-    if (r.cues.isEmpty) return _toast('No lyric is timed yet. Set when the singer starts or sync the lines first.');
-    final hidden = hiddenLineCount(p);
+    // A video without lyrics (song + photos or a theme background) is allowed. If lyrics were written but none is
+    // timed, ask first, so nobody loses their lyrics by accident.
+    if (r.cues.isEmpty && p.lines.isNotEmpty) {
+      final go = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+                  title: const Text('Your lyrics are not timed'),
+                  content: const Text('The video will have the song and the background/photos but no lyrics on screen. Sync the lyrics first if you want them in the video.'),
+                  actions: [
+                    TextButton(key: const Key('noLyricsBack'), onPressed: () => Navigator.pop(c, false), child: const Text('Sync lyrics')),
+                    FilledButton(key: const Key('noLyricsExport'), onPressed: () => Navigator.pop(c, true), child: const Text('Export without lyrics')),
+                  ]));
+      if (go != true || !mounted) return;
+    }
+    final hidden = r.cues.isEmpty ? 0 : hiddenLineCount(p);
     if (hidden > 0) {
       final go = await showDialog<bool>(
           context: context,
@@ -529,7 +542,9 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     try {
       final t = _theme(p);
       String hex(Color c) => '0x${(c.r * 255).round().toRadixString(16).padLeft(2, '0')}${(c.g * 255).round().toRadixString(16).padLeft(2, '0')}${(c.b * 255).round().toRadixString(16).padLeft(2, '0')}';
-      final dur = p.durationMs > 0 ? p.durationMs : (player.duration?.inMilliseconds ?? 0);
+      var dur = p.durationMs > 0 ? p.durationMs : (player.duration?.inMilliseconds ?? 0);
+      if (dur <= 0) dur = (await svc.probe(p.audioPath!)).durationMs; // without lyrics the length comes only from the song
+      if (dur <= 0) throw Exception('Could not read the length of this song. Try importing it again.');
       final out = await svc.render(p, durationMs: dur, bgHex: hex(t.colors.first), accentHex: hex(t.colors[1]),
           onStatus: (s) => mounted ? setState(() => renderStatus = s) : null, onProgress: (f) => mounted ? setState(() => renderProgress = f) : null);
       // Recorded straight away, even if the user has left this screen: it will be in My Videos.
@@ -681,6 +696,15 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
           icon: rendering ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black)) : const Icon(Icons.movie_creation),
           label: Text(rendering ? 'Rendering ${((renderProgress ?? 0) * 100).round()}%…' : 'Render and export MP4'),
           style: FilledButton.styleFrom(backgroundColor: lime, foregroundColor: Colors.black, minimumSize: const Size.fromHeight(56), textStyle: const TextStyle(fontWeight: FontWeight.w900))),
+      if (!rendering && renderStatus.isEmpty && r.cues.isEmpty)
+        Padding(
+            key: const Key('noLyricsHint'),
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+                p.photos.isEmpty
+                    ? 'No lyrics needed: you can export the song with the theme background, or add photos in Themes → Background for a photo video.'
+                    : 'No lyrics needed: the video will be your ${p.photos.length} photo${p.photos.length == 1 ? '' : 's'} with the song.',
+                style: const TextStyle(color: Colors.white60, fontSize: 12))),
       if (renderStatus.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(renderStatus, style: const TextStyle(color: Colors.white60, fontSize: 11))),
     ]);
   }

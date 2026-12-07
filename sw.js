@@ -1,5 +1,5 @@
 // Offline app shell: every file the app needs is cached on first visit, then served from the device.
-const CACHE = 'lyrics-studio-v8';
+const CACHE = 'lyrics-studio-v9';
 const SHELL = [
   './', './index.html', './styles.css', './manifest.webmanifest', './assets/icon.svg',
   './js/main.js', './js/util.js', './js/db.js', './js/store.js', './js/lyrics.js', './js/backgrounds.js', './js/lyricfx.js', './js/line-images.js', './js/compress.js',

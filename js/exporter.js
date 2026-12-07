@@ -95,8 +95,25 @@ class FrameSource {
   }
 }
 
-function loadImage(m) {
-  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res({ img: im, w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => rej(new Error('Cannot read ' + m.name)); im.src = mediaUrl(m); });
+function loadImage(m, maxSide = 0) {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res({ img: im, w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => rej(new Error('Cannot read ' + m.name)); im.src = mediaUrl(m); })
+    .then(r => shrink(r, maxSide));
+}
+
+/** Phone photos are often 12+ MP; keep at most [maxSide] px so many photos fit in memory during the export. */
+async function shrink(r, maxSide) {
+  const big = Math.max(r.w, r.h);
+  if (!maxSide || big <= maxSide) return r;
+  try {
+    const k = maxSide / big, w = Math.round(r.w * k), h = Math.round(r.h * k);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(r.img, 0, 0, w, h);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.9));
+    if (!blob) return r;
+    const url = URL.createObjectURL(blob);
+    const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    return { img: im, w, h };
+  } catch { return r; }
 }
 
 /**
@@ -122,11 +139,11 @@ export async function exportProject(project, media, opts, hooks = {}) {
     const t = i / fps; let e = L.find(x => t >= x.start && t < x.end) || null;
     if (e) { const st = e.clip.in + (t - e.start) * e.clip.speed; sched[i] = { e, st }; if (e.clip.kind === 'video') { if (!plans.has(e.clip.id)) plans.set(e.clip.id, []); plans.get(e.clip.id).push(st); } }
   }
-  const sources = new Map(), images = new Map();
+  const sources = new Map(), images = new Map(), picSide = Math.round(Math.max(W, H) * 1.15);
   step(0, 'Opening media');
   for (const e of L) {
     const m = media.get(e.clip.mediaId); if (!m) continue;
-    if (e.clip.kind === 'image') { if (!images.has(m.id)) images.set(m.id, await loadImage(m)); }
+    if (e.clip.kind === 'image') { if (!images.has(m.id)) images.set(m.id, await loadImage(m, picSide)); }
     else if (plans.has(e.clip.id)) {
       // One decoder per clip keeps sequential access simple even when a source is reused.
       const fs = new FrameSource(m); await fs.init(); fs.plan(e.clip.id, plans.get(e.clip.id)); sources.set(e.clip.id, fs);
@@ -137,7 +154,7 @@ export async function exportProject(project, media, opts, hooks = {}) {
   for (const id of [...(project.background?.photos || []), ...project.lyrics.map(l => l.image).filter(Boolean)]) {
     if (images.has(id)) continue;
     const m = media.get(id);
-    if (m) images.set(id, await loadImage(m));
+    if (m) images.set(id, await loadImage(m, picSide));
     else if (String(id).startsWith('assets/')) images.set(id, await new Promise((res, rej) => { const im = new Image(); im.onload = () => res({ img: im, w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => rej(new Error('Missing template photo ' + id)); im.src = id; }));
   }
   const getPhoto = id => images.get(id) || null;

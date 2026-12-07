@@ -10,6 +10,7 @@ import 'package:lyrics_studio/compress.dart';
 import 'package:lyrics_studio/library.dart';
 import 'package:lyrics_studio/videos_screen.dart';
 import 'package:lyrics_studio/main.dart';
+import 'package:lyrics_studio/nature.dart' show maxPhotos;
 import 'package:lyrics_studio/playback.dart';
 import 'package:lyrics_studio/project.dart';
 import 'package:lyrics_studio/services.dart';
@@ -437,7 +438,7 @@ void main() {
     await tester.tap(find.byKey(const Key('addPhotos')));
     await settle(tester);
     await reveal(tester, find.textContaining('Photo slideshow'));
-    expect(find.textContaining('Photo slideshow (4/6)'), findsOneWidget);
+    expect(find.textContaining('Photo slideshow (4/$maxPhotos)'), findsOneWidget);
   });
 
   testWidgets('video editor: create, split, duplicate, delete, export to My Videos', (tester) async {
@@ -507,6 +508,61 @@ void main() {
     await tester.tap(find.byKey(const Key('tpl-madinah')));
     await settle(tester);
     await reveal(tester, find.textContaining('Photo slideshow'));
-    expect(find.textContaining('Photo slideshow (2/6)'), findsOneWidget);
+    expect(find.textContaining('Photo slideshow (2/$maxPhotos)'), findsOneWidget);
+  });
+
+  testWidgets('a video with only a song and photos (no lyrics) exports without problems', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final svc = FakeServices()
+      ..renderFails = false
+      ..nextPicks = [for (var i = 0; i < 12; i++) '/fake/images/p$i.jpg'];
+    await tester.pumpWidget(LyricsApp(playback: FakePlayback.new, services: svc));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('Lyrics'));
+    await settle(tester);
+    await tester.tap(find.text('Create a video project'));
+    await settle(tester);
+    await reveal(tester, find.byKey(const Key('importSong')));
+    await tester.tap(find.byKey(const Key('importSong')));
+    await settle(tester);
+    await tester.tap(find.text('Themes'));
+    await settle(tester);
+    await reveal(tester, find.byKey(const Key('addPhotos')));
+    await tester.tap(find.byKey(const Key('addPhotos')));
+    await settle(tester);
+    await reveal(tester, find.textContaining('Photo slideshow'));
+    expect(find.textContaining('Photo slideshow (12/$maxPhotos)'), findsOneWidget, reason: 'more than 6 photos allowed');
+    await tester.tap(find.text('Studio'));
+    await settle(tester);
+    await reveal(tester, find.byKey(const Key('noLyricsHint')));
+    expect(find.textContaining('your 12 photos with the song'), findsOneWidget);
+    await reveal(tester, find.byKey(const Key('render')));
+    await tester.tap(find.byKey(const Key('render')));
+    await settle(tester);
+    expect(svc.rendered, isNotNull, reason: 'no lyrics is not an error');
+    expect(svc.rendered!.photos.length, 12);
+    expect(svc.renderedAss, isNot(contains('Dialogue:')), reason: 'nothing written on screen');
+    expect(Library.instance.videos.length, 1);
+    expect(find.text('Your video is ready'), findsOneWidget);
+  });
+
+  testWidgets('lyrics written but not timed: asks before exporting without them', (tester) async {
+    final (_, svc) = await openStudio(tester);
+    svc.renderFails = false;
+    await reveal(tester, find.byKey(const Key('render')));
+    await tester.tap(find.byKey(const Key('render')));
+    await settle(tester);
+    expect(find.text('Your lyrics are not timed'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('noLyricsBack')));
+    await settle(tester);
+    expect(svc.rendered, isNull, reason: 'went back to sync');
+    await tester.tap(find.byKey(const Key('render')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('noLyricsExport')));
+    await settle(tester);
+    expect(svc.rendered, isNotNull);
+    expect(Library.instance.videos.length, 1);
   });
 }

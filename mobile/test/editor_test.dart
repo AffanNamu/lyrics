@@ -68,6 +68,9 @@ void main() {
     expect(slideshowGraph(<String>[], ['/a.jpg'], 5000, workDir: '/w').filter, contains('[ss_even]format=yuv420p[bg]'));
     writeLaneList = (path, text) => File(path).writeAsStringSync(text);
     expect(slideSegMs(10 * 60000), 10000, reason: 'long songs use longer slides (max 60)');
+    expect(slideSegMs(180000, 40), 4500, reason: 'many photos: shorter slides so every photo is shown');
+    expect(slideSegMs(60000, 50), 2500, reason: 'never shorter than 2.5 s');
+    expect(slideSegMs(180000, 3), 7000);
   });
 
   test('every nature theme produces particles for the whole song', () {

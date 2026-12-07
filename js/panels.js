@@ -7,7 +7,7 @@ import { importFile, kindOf } from './media.js';
 import { TEMPLATES, applyTemplate, SAMPLE_LINES } from './templates.js';
 import { Renderer, FILTERS, TRANSITIONS } from './render.js';
 import { LYRIC_FX, FONTS } from './lyricfx.js';
-import { BACKGROUNDS } from './backgrounds.js';
+import { BACKGROUNDS, MAX_PHOTOS } from './backgrounds.js';
 import { parseLyrics, toLrc, toSrt } from './lyrics.js';
 
 // Taps arrive after the sound is heard (reaction time, plus Bluetooth delay). Each tap in tap-sync is moved this
@@ -384,7 +384,7 @@ export class Panels {
       section('Animated background', h('p.hint', 'Shown behind photos/videos set to “Fit”, and whenever there is no clip.'),
         chips(Object.entries(BACKGROUNDS).map(([k, v]) => [k, v.name]), bg.type, v => { bg.type = v; custom(); }, '.grid3'),
         h('div.color-row', null, ...[0, 1, 2].map(i => color('Color ' + (i + 1), bg.colors[i], v => bg.colors[i] = v)))),
-      section('Photo slideshow', h('p.hint', 'Up to 6 photos that crossfade with a slow pan behind the lyrics. Works great with the nature templates.'),
+      section('Photo slideshow', h('p.hint', `Up to ${MAX_PHOTOS} photos that crossfade with a slow pan. Add only photos and a song (no lyrics) for a photo video.`),
         this.photoPicker(p),
         (bg.photos || []).length ? range('Darken photos', bg.photoDim ?? 0.3, 0, 0.8, 0.05, v => bg.photoDim = v, v => Math.round(v * 100) + '%') : null),
       section('Finishing touches',
@@ -405,9 +405,9 @@ export class Panels {
       grid.append(h('div.photo', { style: { backgroundImage: `url(${thumb})` } },
         h('button.icon-btn.sm', { title: 'Remove from slideshow', onclick: () => { bg.photos.splice(i, 1); store.commit(); } }, icon('x', 13))));
     });
-    if (bg.photos.length < 6) {
+    if (bg.photos.length < MAX_PHOTOS) {
       const inp = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async e => {
-        const files = [...e.target.files].slice(0, 6 - bg.photos.length); e.target.value = '';
+        const files = [...e.target.files].slice(0, MAX_PHOTOS - bg.photos.length); e.target.value = '';
         for (const f of files) {
           try { const m = await importFile(f, p.id); await db.putMedia(m); store.media.set(m.id, m); bg.photos.push(m.id); } catch (err) { toast(err.message || 'Could not read ' + f.name, 'error'); }
         }

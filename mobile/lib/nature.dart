@@ -34,10 +34,16 @@ const natureThemes = [
 
 NatureTheme? natureOf(String id) => natureThemes.where((n) => n.id == id).firstOrNull;
 
-const maxPhotos = 6, slideFadeMs = 1000;
+/// Up to 50 photos: a picture-only video (song + photos, no lyrics) is a common use. Memory does not grow with the
+/// number of photos (stills.dart).
+const maxPhotos = 50, slideFadeMs = 1000;
 
-/// Length of one slide. Long songs use longer slides so the export graph stays small (at most 60 slides).
-int slideSegMs(int durationMs) => math.max(7000, (durationMs / 60).ceil());
+/// Length of one slide: 7 s normally, shorter (down to 2.5 s) when there are many photos so every photo is shown,
+/// and never more than 60 slides.
+int slideSegMs(int durationMs, [int photos = 1]) {
+  final fit = photos > 1 ? (durationMs / photos).floor() : 7000;
+  return math.max((durationMs / 60).ceil(), fit.clamp(2500, 7000));
+}
 
 double _rnd(num n) {
   final x = math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -234,7 +240,7 @@ String _fx(String path) => path.replaceAll(r'\', '/').replaceAll(':', r'\:').rep
 /// Photos must be prepared as 1188x2112 JPEG. Two lanes (stills.dart): even slides form an always-opaque base
 /// (each held until the next even slide), odd slides fade in and out on top of it — one photo per lane in memory.
 ({String filter, int count}) slideshowGraph(List<String> inputs, List<String> photos, int durMs, {required String workDir}) {
-  final seg = slideSegMs(durMs), n = math.max(1, (durMs / seg).ceil());
+  final seg = slideSegMs(durMs, photos.length), n = math.max(1, (durMs / seg).ceil());
   final len = seg + slideFadeMs;
   final even = <Still>[], odd = <Still>[];
   for (var k = 0; k < n; k++) {
