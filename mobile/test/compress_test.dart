@@ -35,7 +35,7 @@ void main() {
   test('renders use the smaller-file encoder settings automatically', () {
     final p = Project('p', 't', durationMs: 10000, audioPath: '/a.mp3', lines: [LyricLine(id: 'a', text: 'x', startMs: 0)]);
     final a = ffmpegArgs(p: p, assPath: '/c.ass', fontsDir: '/f', output: '/o.mp4', durationMs: 10000, bgHex: '0x000000', accentHex: '0xffffff');
-    expect(a, containsAllInOrder(['-crf', '23', '-maxrate', '6000k']));
-    expect(a, containsAllInOrder(['-b:a', '160k']));
+    expect(a, containsAllInOrder(['-preset', 'medium', '-crf', '26', '-maxrate', '3500k']));
+    expect(a, containsAllInOrder(['-b:a', '128k']));
   });
 }

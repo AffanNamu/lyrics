@@ -165,11 +165,12 @@ export async function exportProject(project, media, opts, hooks = {}) {
     target: new MB.BufferTarget(),
   });
   // Smaller files by default: about 5 Mbps at 1080p30, never above 6 Mbps per 30 fps (same ceiling as the app).
-  const bitrate = opts.bitrate || Math.round(Math.min(W * H * fps * 0.08, 6e6 * fps / 30));
+  // Comes out already compressed (like the app's renders): ~3.5 Mbps at 1080p 30 fps instead of ~5 Mbps.
+  const bitrate = opts.bitrate || Math.round(Math.min(W * H * fps * 0.056, 3.5e6 * fps / 30));
   const vsrc = new MB.CanvasSource(canvas, { codec: fmt.video, bitrate, keyFrameInterval: 2 });
   output.addVideoTrack(vsrc, { frameRate: fps });
   let asrc = null;
-  if (mixed) { asrc = new MB.AudioBufferSource({ codec: fmt.audio, bitrate: 160000 }); output.addAudioTrack(asrc); }
+  if (mixed) { asrc = new MB.AudioBufferSource({ codec: fmt.audio, bitrate: 128000 }); output.addAudioTrack(asrc); }
   const cues = cuesOf(project).cues;   // identical timing to the preview
   let current = null, audioPos = 0; const chunk = mixed ? mixed.sampleRate : 0;
 

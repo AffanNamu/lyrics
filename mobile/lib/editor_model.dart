@@ -132,5 +132,5 @@ List<String> editorFfmpegArgs(EditorProject p, String output) {
   } else {
     g.write(';[ca]anull[a]');
   }
-  return [...args, '-filter_complex', g.toString(), '-map', '[v]', '-map', '[a]', '-t', _s(p.durationMs), '-r', '30', ...renderVideoCodecArgs(), ...renderAudioCodecArgs(), '-movflags', '+faststart', output];
+  return [...args, '-filter_complex', g.toString(), '-map', '[v]', '-map', '[a]', '-t', _s(p.durationMs), '-r', '30', ...renderVideoCodecArgs(maxKbps: 5000), ...renderAudioCodecArgs(), '-movflags', '+faststart', output];
 }
