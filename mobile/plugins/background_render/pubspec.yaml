@@ -1,0 +1,21 @@
+name: background_render
+description: "Keeps LYRICS Studio's video rendering running when the user leaves the app (iOS continued processing task, Android foreground service)."
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.lyricsstudio.background_render
+        pluginClass: BackgroundRenderPlugin
+      ios:
+        pluginClass: BackgroundRenderPlugin

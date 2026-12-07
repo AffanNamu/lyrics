@@ -156,6 +156,10 @@ jobs:
           pb UIFileSharingEnabled bool true
           pb LSSupportsOpeningDocumentsInPlace bool true
           pb UIRequiresFullScreen bool true
+          # Rendering continues when the user leaves the app (iOS 26 continued processing task, background_render plugin).
+          /usr/libexec/PlistBuddy -c "Delete :BGTaskSchedulerPermittedIdentifiers" "$P" >/dev/null 2>&1 || true
+          /usr/libexec/PlistBuddy -c "Add :BGTaskSchedulerPermittedIdentifiers array" "$P"
+          /usr/libexec/PlistBuddy -c "Add :BGTaskSchedulerPermittedIdentifiers:0 string ${BUNDLE_ID}.render.*" "$P"
           /usr/libexec/PlistBuddy -c "Print" "$P"
 
       - name: Privacy manifest (offline app, no tracking, no data collected)
@@ -216,6 +220,7 @@ jobs:
           done
           [ "$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$P")" = "false" ] || { echo "::error::ITSAppUsesNonExemptEncryption must be false"; fail=1; }
           if /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$P" >/dev/null 2>&1; then echo "::error::no background modes are used by this app"; fail=1; fi
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :BGTaskSchedulerPermittedIdentifiers:0' "$P" 2>/dev/null || true)" = "${BUNDLE_ID}.render.*" ] || { echo "::error::background render task identifier missing"; fail=1; }
           [ -s ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png ] || { echo "::error::1024 px App Store icon missing"; fail=1; }
           [ "$fail" -eq 0 ] && echo "✅ Info.plist, privacy manifest and icon meet the App Store checks"
           exit $fail

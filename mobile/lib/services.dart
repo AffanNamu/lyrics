@@ -10,6 +10,7 @@ import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:background_render/background_render.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'compress.dart';
@@ -138,9 +139,12 @@ class DeviceServices implements StudioServices {
   ];
 
   /// Runs FFmpeg asynchronously, reporting progress (0..1) from its statistics, with the screen kept awake.
-  Future<void> _run(List<String> args, int durationMs, void Function(double)? onProgress) async {
+  /// It keeps running if the user leaves the app (background_render plugin: iOS Live Activity, Android notification).
+  Future<void> _run(List<String> args, int durationMs, void Function(double)? onProgress, {String title = 'Rendering your video', bool background = true}) async {
     final done = Completer<void>();
     await WakelockPlus.enable().catchError((_) {});
+    if (background) await BackgroundRender.start(title);
+    var shown = -1, ok = false;
     try {
       await FFmpegKit.executeWithArgumentsAsync(args, (session) async {
         final rc = await session.getReturnCode();
@@ -151,10 +155,19 @@ class DeviceServices implements StudioServices {
           done.completeError(Exception('Video encoding failed. ${log.length > 600 ? log.substring(log.length - 600) : log}'));
         }
       }, null, (stats) {
-        if (durationMs > 0) onProgress?.call((stats.getTime() / durationMs).clamp(0.0, 1.0));
+        if (durationMs <= 0) return;
+        final f = (stats.getTime() / durationMs).clamp(0.0, 1.0);
+        onProgress?.call(f);
+        final pct = (f * 100).floor();
+        if (pct != shown) {
+          shown = pct; // the system progress only needs whole percents
+          BackgroundRender.update(f, subtitle: '$pct% — you can leave the app');
+        }
       });
       await done.future;
+      ok = true;
     } finally {
+      if (background) await BackgroundRender.stop(success: ok);
       await WakelockPlus.disable().catchError((_) {});
     }
   }
@@ -202,6 +215,19 @@ class DeviceServices implements StudioServices {
 
   @override
   Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress}) async {
+    // Started here (while the app is on screen, as iOS requires) so leaving during "Preparing pictures…" is fine too.
+    await BackgroundRender.start('Rendering ${p.title.isEmpty ? 'your lyric video' : p.title}', subtitle: 'Preparing…');
+    var ok = false;
+    try {
+      final out = await _render(p, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex, onStatus: onStatus, onProgress: onProgress);
+      ok = true;
+      return out;
+    } finally {
+      await BackgroundRender.stop(success: ok);
+    }
+  }
+
+  Future<String> _render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress}) async {
     // A picture that is really gone (deleted outside the app) is left out instead of failing the whole render.
     p = Project.fromJson(p.toJson());
     p.photos.removeWhere((f) => !File(f).existsSync());
@@ -229,7 +255,7 @@ class DeviceServices implements StudioServices {
     }
     onStatus?.call('Rendering 1080 × 1920 MP4 on this phone…');
     await _run(ffmpegArgs(letterBg: letterBg, sceneBg: sceneBg, p: p, assPath: assFile.path, fontsDir: fontsDir.path, output: output, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex),
-        durationMs, onProgress);
+        durationMs, onProgress, background: false);
     if (!File(output).existsSync()) throw Exception('The video file was not created.');
     return output;
   }
@@ -237,7 +263,7 @@ class DeviceServices implements StudioServices {
   @override
   Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress}) async {
     final out = '${(await _dir('exports')).path}/edit_${p.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
-    await _run(editorFfmpegArgs(p, out), p.durationMs, onProgress);
+    await _run(editorFfmpegArgs(p, out), p.durationMs, onProgress, title: 'Exporting your edit');
     if (!File(out).existsSync()) throw Exception('The video file was not created.');
     return out;
   }
@@ -262,7 +288,7 @@ class DeviceServices implements StudioServices {
   Future<String?> compressVideo(String input, CompressLevel level, {void Function(double)? onProgress}) async {
     final info = await probe(input);
     final out = '${(await _dir('exports')).path}/compressed_${level.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
-    await _run(compressArgs(input, out, level, hasAudio: info.hasAudio), info.durationMs, onProgress);
+    await _run(compressArgs(input, out, level, hasAudio: info.hasAudio), info.durationMs, onProgress, title: 'Compressing your video');
     if (!File(out).existsSync()) throw Exception('The compressed video was not created.');
     if (File(out).lengthSync() >= fileSize(input)) {
       await File(out).delete(); // not smaller: keep the original

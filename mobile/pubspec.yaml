@@ -16,6 +16,8 @@ dependencies:
   video_player: ^2.14.1
   share_plus: ^12.0.2
   wakelock_plus: ^1.5.2
+  background_render:
+    path: plugins/background_render
 dev_dependencies:
   flutter_test:
     sdk: flutter
