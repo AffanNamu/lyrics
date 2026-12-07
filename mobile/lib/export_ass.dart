@@ -163,10 +163,11 @@ List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, 
     video = "[0:v]drawbox=x='mod(t*78,1080)-220':y='mod(t*34,1920)-180':w=520:h=520:color=$accentHex@0.34:t=fill,"
         "drawbox=x='mod(t*39+500,1080)-160':y='mod(t*23+800,1920)-160':w=320:h=320:color=$bgHex@0.42:t=fill,@TAIL@";
   }
-  // Per-line pictures go over the background and under the lyrics.
+  // Per-line pictures and videos go over the background and under the lyrics.
   var tail = '$subs,format=yuv420p[v]';
-  final pics = lineImageWindows(p, durationMs: durationMs, exists: lineImageExists);
-  if (pics.isNotEmpty) {
+  final pics = lineImageWindows(p, durationMs: durationMs, exists: lineImageExists, videos: false);
+  final vids = lineImageWindows(p, durationMs: durationMs, exists: lineImageExists, videos: true);
+  if (pics.isNotEmpty || vids.isNotEmpty) {
     // Two lanes that take turns, so a picture can fade out while the next fades in (see stills.dart).
     // Pictures are prepared by the renderer: 1134x2016 JPEG, already dimmed.
     final lanes = [<Still>[], <Still>[]];
@@ -180,6 +181,19 @@ List<String> ffmpegArgs({String? letterBg, String? sceneBg, required Project p, 
       if (lanes[l].isEmpty) continue;
       g.write(';${addLane(inputs, lanes[l], 'li_lane$l', workDir: workDir, totalMs: durationMs, padW: 1134, padH: 2016)}');
       g.write(";[li_b$n][li_lane$l]overlay=eof_action=pass:enable='${laneEnable(lanes[l])}'[li_b${n + 1}]");
+      n++;
+    }
+    // Line videos: prepared by the renderer as 1080x1920 dimmed clips of exactly their window's length
+    // (see stills.dart), joined into two video lanes that take turns.
+    final vlanes = [<Still>[], <Still>[]];
+    for (var k = 0; k < vids.length; k++) {
+      final w = vids[k];
+      vlanes[k % 2].add(Still(w.path, w.startMs, w.endMs, fadeInMs: lineImageFadeMs, fadeOutMs: lineImageFadeMs));
+    }
+    for (var l = 0; l < 2; l++) {
+      if (vlanes[l].isEmpty) continue;
+      g.write(';${addVideoLane(inputs, vlanes[l], 'lv_lane$l', workDir: workDir, totalMs: durationMs)}');
+      g.write(";[li_b$n][lv_lane$l]overlay=eof_action=pass:enable='${laneEnable(vlanes[l])}'[li_b${n + 1}]");
       n++;
     }
     g.write(';[li_b$n]$subs,format=yuv420p[v]');

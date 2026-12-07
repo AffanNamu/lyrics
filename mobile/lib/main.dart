@@ -14,6 +14,7 @@ import 'export_ass.dart' show hiddenLineCount;
 import 'letter_scene.dart';
 import 'library.dart';
 import 'line_images.dart';
+import 'line_video.dart';
 import 'pick_source.dart';
 import 'quality_picker.dart';
 import 'nature.dart';
@@ -909,12 +910,10 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
                   InkWell(
                     key: Key('lineImage-${l.id}'),
                     borderRadius: BorderRadius.circular(8),
-                    onTap: () => l.image == null ? _pickLineImage(l) : _editLine(p, l),
+                    onTap: () => l.image == null && !l.hasVideo ? _addLineMedia(l) : _editLine(p, l),
                     child: Tooltip(
-                      message: l.image == null ? 'Add a picture to this line' : 'Picture for this line',
-                      child: l.image != null && File(l.image!).existsSync()
-                          ? ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.file(File(l.image!), width: 34, height: 34, fit: BoxFit.cover, cacheWidth: 102))
-                          : const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.add_photo_alternate_outlined, size: 22, color: Colors.white54)),
+                      message: l.hasVideo ? 'Video for this line' : l.image == null ? 'Add a picture or video to this line' : 'Picture for this line',
+                      child: _lineMediaThumb(l, 34) ?? const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.add_photo_alternate_outlined, size: 22, color: Colors.white54)),
                     ),
                   ),
                   IconButton(tooltip: 'Replay this line', icon: const Icon(Icons.play_arrow, size: 20), onPressed: c == null ? null : () => _previewAt(c.startMs, leadMs: 1500)),
@@ -925,13 +924,84 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
     ];
   }
 
+  /// Small square preview of a line's picture or video (null when the line has neither).
+  Widget? _lineMediaThumb(LyricLine l, double size) {
+    final still = l.hasVideo ? l.videoThumb : l.image;
+    if (!l.hasVideo && (still == null || !File(still).existsSync())) return null;
+    final pic = still != null && File(still).existsSync()
+        ? Image.file(File(still), width: size, height: size, fit: BoxFit.cover, cacheWidth: (size * 3).round())
+        : Container(width: size, height: size, color: panel2);
+    return ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Stack(alignment: Alignment.center, children: [
+          pic,
+          if (l.hasVideo) Icon(Icons.play_circle_fill, size: size * .5, color: Colors.white.withValues(alpha: .85)),
+        ]));
+  }
+
+  /// Picture or short video for a line without one yet.
+  Future<bool> _addLineMedia(LyricLine l) async {
+    final video = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: panel,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+              key: const Key('addLinePicture'),
+              leading: const Icon(Icons.image_outlined),
+              title: const Text('Picture'),
+              subtitle: const Text('Shown behind this line while it is sung'),
+              onTap: () => Navigator.pop(c, false)),
+          ListTile(
+              key: const Key('addLineVideo'),
+              leading: const Icon(Icons.videocam_outlined),
+              title: const Text('Video — up to 5 seconds'),
+              subtitle: const Text('Plays without sound behind this line, looping if the line is longer'),
+              onTap: () => Navigator.pop(c, true)),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (video == null || !mounted) return false;
+    return video ? _pickLineVideo(l) : _pickLineImage(l);
+  }
+
   /// Optional picture for one lyric line (shown behind the words while that line is on screen).
   Future<bool> _pickLineImage(LyricLine l) async {
     final files = await chooseFromFiles(context, PickKind.images);
     if (files == null || !mounted) return false;
     final path = await svc.pickAndCopy(FileType.image, 'images', 'line_${l.id}', fromFiles: files);
     if (path == null) return false;
+    l.clearVideo();
     l.image = path;
+    commit();
+    return true;
+  }
+
+  /// Optional short video for one lyric line. Up to 6 s is used whole; for longer videos the user picks 5 seconds.
+  Future<bool> _pickLineVideo(LyricLine l) async {
+    final files = await chooseFromFiles(context, PickKind.video);
+    if (files == null || !mounted) return false;
+    final path = await svc.pickAndCopy(FileType.video, 'videos', 'line_${l.id}_${DateTime.now().millisecondsSinceEpoch}', fromFiles: files);
+    if (path == null || !mounted) return false;
+    final info = await svc.probe(path);
+    if (!mounted) return false;
+    if (info.durationMs <= 0) {
+      _toast('That video could not be read. Try another one.');
+      return false;
+    }
+    var start = 0, len = info.durationMs;
+    if (info.durationMs > maxLineVideoMs) {
+      final s = await chooseClipPart(context, path, info.durationMs);
+      if (s == null || !mounted) return false;
+      start = s;
+      len = lineVideoPickMs;
+    }
+    final thumb = await svc.thumbnail(path, start + 200);
+    final old = l.video;
+    l.setVideo(path, startMs: start, lengthMs: len, thumb: thumb);
+    if (old != null && old != path) unawaited(svc.deleteFile(old));
     commit();
     return true;
   }
@@ -971,26 +1041,40 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
                   ]),
                   const SizedBox(height: 6),
                   Row(children: [
-                    if (l.image != null && File(l.image!).existsSync())
-                      Padding(
-                          padding: const EdgeInsets.only(right: 12),
-                          child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(l.image!), width: 56, height: 56, fit: BoxFit.cover, cacheWidth: 168))),
+                    if (_lineMediaThumb(l, 56) case final thumb?) Padding(padding: const EdgeInsets.only(right: 12), child: thumb),
                     Expanded(
-                        child: Text(l.image == null ? 'Picture for this line (optional)' : 'Shown behind this line while it is sung',
+                        child: Text(
+                            l.hasVideo
+                                ? 'Video (${(l.videoMs / 1000).toStringAsFixed(1)} s) plays behind this line'
+                                : l.image == null
+                                    ? 'Picture or video for this line (optional)'
+                                    : 'Shown behind this line while it is sung',
                             style: const TextStyle(color: Colors.white60))),
+                    if (l.image != null || l.hasVideo)
+                      IconButton(
+                          key: const Key('removeLineImage'),
+                          tooltip: l.hasVideo ? 'Remove video' : 'Remove picture',
+                          onPressed: () => change(() {
+                                l.image = null;
+                                l.clearVideo();
+                              }),
+                          icon: const Icon(Icons.close, color: Colors.white54)),
+                  ]),
+                  Wrap(spacing: 8, children: [
                     TextButton.icon(
                         key: const Key('sheetLineImage'),
                         onPressed: () async {
                           if (await _pickLineImage(l)) set(() {});
                         },
                         icon: const Icon(Icons.add_photo_alternate_outlined),
-                        label: Text(l.image == null ? 'Add picture' : 'Change')),
-                    if (l.image != null)
-                      IconButton(
-                          key: const Key('removeLineImage'),
-                          tooltip: 'Remove picture',
-                          onPressed: () => change(() => l.image = null),
-                          icon: const Icon(Icons.close, color: Colors.white54)),
+                        label: Text(l.image == null ? 'Picture' : 'Change picture')),
+                    TextButton.icon(
+                        key: const Key('sheetLineVideo'),
+                        onPressed: () async {
+                          if (await _pickLineVideo(l)) set(() {});
+                        },
+                        icon: const Icon(Icons.videocam_outlined),
+                        label: Text(l.hasVideo ? 'Change video' : 'Video (up to 5 s)')),
                   ]),
                   const SizedBox(height: 6),
                   Wrap(spacing: 8, runSpacing: 8, children: [
@@ -1327,7 +1411,10 @@ class LyricPreview extends StatelessWidget {
                   key: ValueKey('lineImageShown-${w.lineId}'),
                   opacity: w.opacityAt(tMs!),
                   child: Stack(fit: StackFit.expand, children: [
-                    Transform.scale(
+                    if (w.isVideo)
+                      lineVideoLayerBuilder(w, tMs!)
+                    else
+                      Transform.scale(
                         scale: 1.05,
                         child: FractionalTranslation(
                             translation: Offset(0.025 - 0.05 * w.progressAt(tMs!), 0.025 - 0.05 * w.progressAt(tMs!)),

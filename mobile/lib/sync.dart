@@ -7,13 +7,45 @@ const int maxAutoHoldMs = 8000;
 const int provisionalSpacingMs = 3500;
 const int minLineMs = 200;
 
+/// Line videos: users are told "up to 5 seconds"; anything up to 6 s is accepted whole, longer clips get a
+/// 5-second part chosen with a slider.
+const maxLineVideoMs = 6000;
+const lineVideoPickMs = 5000;
+
 class LyricLine {
-  LyricLine({required this.id, required this.text, this.startMs, this.endMs, this.image});
+  LyricLine({required this.id, required this.text, this.startMs, this.endMs, this.image, this.video, this.videoStartMs = 0, this.videoMs = 0, this.videoThumb});
   final String id;
   String text;
 
   /// Optional picture shown behind this line while it is on screen (file path in app storage).
   String? image;
+
+  /// Optional short video clip (≤ [maxLineVideoMs]) shown behind this line instead of a picture: the part of
+  /// [video] from [videoStartMs] lasting [videoMs], looped while the line is on screen, without its sound.
+  String? video;
+  int videoStartMs;
+  int videoMs;
+
+  /// A still frame of the clip for the line list.
+  String? videoThumb;
+
+  bool get hasVideo => video != null && videoMs > 0;
+
+  /// Sets this line's clip (a line has a picture or a video, not both).
+  void setVideo(String path, {required int startMs, required int lengthMs, String? thumb}) {
+    video = path;
+    videoStartMs = startMs;
+    videoMs = lengthMs;
+    videoThumb = thumb;
+    image = null;
+  }
+
+  void clearVideo() {
+    video = null;
+    videoStartMs = 0;
+    videoMs = 0;
+    videoThumb = null;
+  }
 
   /// When the line appears. `null` = not synced yet. `0` is a real time.
   int? startMs;
@@ -24,15 +56,20 @@ class LyricLine {
   bool get synced => startMs != null && startMs! >= 0;
   bool get hasText => text.trim().isNotEmpty;
 
-  Map<String, dynamic> toJson() => {'id': id, 'text': text, 'startMs': startMs, 'endMs': endMs, if (image != null) 'image': image};
+  Map<String, dynamic> toJson() => {'id': id, 'text': text, 'startMs': startMs, 'endMs': endMs, if (image != null) 'image': image,
+        if (video != null) ...{'video': video, 'videoStartMs': videoStartMs, 'videoMs': videoMs, if (videoThumb != null) 'videoThumb': videoThumb}};
   factory LyricLine.fromJson(Map<String, dynamic> j) => LyricLine(
         id: (j['id'] ?? '').toString(),
         text: (j['text'] ?? '').toString(),
         startMs: (j['startMs'] as num?)?.toInt(),
         endMs: (j['endMs'] as num?)?.toInt(),
         image: j['image'] is String && (j['image'] as String).isNotEmpty ? fixPath(j['image'] as String) : null,
+        video: j['video'] is String && (j['video'] as String).isNotEmpty ? fixPath(j['video'] as String) : null,
+        videoStartMs: (j['videoStartMs'] as num?)?.toInt() ?? 0,
+        videoMs: (j['videoMs'] as num?)?.toInt() ?? 0,
+        videoThumb: j['videoThumb'] is String ? fixPath(j['videoThumb'] as String) : null,
       );
-  LyricLine copy() => LyricLine(id: id, text: text, startMs: startMs, endMs: endMs, image: image);
+  LyricLine copy() => LyricLine(id: id, text: text, startMs: startMs, endMs: endMs, image: image, video: video, videoStartMs: videoStartMs, videoMs: videoMs, videoThumb: videoThumb);
 }
 
 class Cue {

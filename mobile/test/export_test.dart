@@ -1,4 +1,5 @@
 // The MP4 subtitle track must carry exactly the resolved cue windows the preview shows.
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyrics_studio/export_ass.dart';
 import 'package:lyrics_studio/line_images.dart';
@@ -119,5 +120,76 @@ void main() {
     final a = ffmpegArgs(p: p, assPath: '/r/c.ass', fontsDir: '/r/fonts', output: '/o.mp4', durationMs: 120000, bgHex: '0x000000', accentHex: '0xffffff');
     expect(a, isNot(contains('/gone.jpg')), reason: 'a deleted picture never breaks the export');
     expect(lists, isEmpty);
+  });
+
+  test('line videos: a line has a picture or a video, saved with the project, loops in the preview timing', () {
+    final p = longIntro();
+    p.lines[0].image = '/img/first.jpg';
+    p.lines[0].setVideo('/vid/a.mov', startMs: 2000, lengthMs: 5000, thumb: '/vid/a.jpg');
+    expect(p.lines[0].image, isNull, reason: 'choosing a video replaces the picture');
+    p.lines[2].image = '/img/break.jpg';
+    final all = lineImageWindows(p);
+    expect(all.map((w) => [w.lineId, w.isVideo]).toList(), [['a', true], ['c', false]]);
+    expect(lineImageWindows(p, videos: true).map((w) => w.lineId), ['a']);
+    expect(lineImageWindows(p, videos: false).map((w) => w.lineId), ['c']);
+    final v = all.first;
+    expect(v.clipPositionAt(v.startMs), 2000);
+    expect(v.clipPositionAt(v.startMs + 1500), 3500);
+    expect(v.clipPositionAt(v.startMs + 6000), 3000, reason: 'loops after its 5 seconds');
+    final back = Project.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+    final l = back.lines[0];
+    expect([l.video, l.videoStartMs, l.videoMs, l.videoThumb, l.image], ['/vid/a.mov', 2000, 5000, '/vid/a.jpg', null]);
+    expect(back.lines[1].toJson().containsKey('video'), isFalse);
+    l.clearVideo();
+    expect(l.hasVideo, isFalse);
+    expect(lineImageWindows(back).map((w) => w.lineId), ['c']);
+  });
+
+  test('FFmpeg: line videos join two video lanes over the pictures and under the lyrics', () {
+    lineImageExists = (_) => true;
+    final lists = <String, String>{};
+    writeLaneList = (path, text) => lists[path] = text;
+    final p = longIntro();
+    // As prepared by the renderer: each clip already cut to its window's length.
+    p.lines[0].setVideo('/r/vids/v0.mp4', startMs: 0, lengthMs: 7000);
+    p.lines[1].image = '/img/b.jpg';
+    p.lines[2].setVideo('/r/vids/v1.mp4', startMs: 0, lengthMs: 3400);
+    p.lines[3].setVideo('/r/vids/v2.mp4', startMs: 0, lengthMs: 5000);
+    final a = ffmpegArgs(p: p, assPath: '/r/c.ass', fontsDir: '/r/fonts', output: '/o.mp4', durationMs: 120000, bgHex: '0x000000', accentHex: '0xffffff');
+    final graph = a[a.indexOf('-filter_complex') + 1];
+    final inputs = [for (var i = 0; i < a.length; i++) if (a[i] == '-i') a[i + 1]];
+    final v0 = inputs.indexOf('/r/lv_lane0.ffconcat'), v1 = inputs.indexOf('/r/lv_lane1.ffconcat');
+    expect([v0, v1].every((i) => i > 0), isTrue);
+    expect(a[a.indexOf('/r/lv_lane0.ffconcat') - 7], '-threads', reason: 'video lanes decode with few threads (memory)');
+    final lane0 = lists['/r/lv_lane0.ffconcat']!;
+    expect(lane0, contains("file '/r/gap_video.mp4'\ninpoint 0\noutpoint 43.000\nfile '/r/vids/v0.mp4'\ninpoint 0\noutpoint "));
+    expect(lane0, contains("file '/r/vids/v2.mp4'"));
+    expect(lists['/r/lv_lane1.ffconcat'], contains("outpoint 50.000\nfile '/r/vids/v1.mp4'\ninpoint 0\noutpoint 3.400\n"));
+    expect(graph, contains('[$v0:v]setpts=PTS-STARTPTS,format=yuva420p,fade=t=in:st=43.000:d=0.400:alpha=1'));
+    expect(graph, contains("[lv_lane1]overlay=eof_action=pass:enable='between(t,50.000,53.400)'"));
+    expect(graph.indexOf('[li_lane0]overlay'), lessThan(graph.indexOf('[lv_lane0]overlay')), reason: 'pictures first, videos over them');
+    expect(graph.indexOf('[lv_lane1]overlay'), lessThan(graph.indexOf('ass=filename')), reason: 'lyrics on top');
+    expect(inputs.last, '/a.mp3');
+    expect(a[a.indexOf('-map', a.indexOf('-map') + 1) + 1], '${inputs.length - 1}:a:0');
+  });
+
+  test('FFmpeg: preparing a line video (cut, cover 1080x1920, dim, HDR, 30 fps, no sound)', () {
+    final sdr = prepareClipArgs('/in.mov', '/c.mp4', startMs: 2500, lenMs: 5000, dim: lineImageDim);
+    expect(sdr.sublist(0, 9), ['-y', '-threads', '2', '-ss', '2.500', '-t', '5.000', '-i', '/in.mov']);
+    final vf = sdr[sdr.indexOf('-vf') + 1];
+    expect(vf, startsWith('scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920'));
+    expect(vf, contains('black@0.30'));
+    expect(vf, isNot(contains('zscale')));
+    expect(sdr, containsAllInOrder(['-an', '/c.mp4']));
+    final hdr = prepareClipArgs('/in.mov', '/c.mp4', startMs: 0, lenMs: 5000, hdr: true);
+    expect(hdr[hdr.indexOf('-vf') + 1], contains('tonemap=tonemap=hable'));
+    expect(isHdrTransfer('arib-std-b67'), isTrue);
+    expect(isHdrTransfer('smpte2084'), isTrue);
+    expect(isHdrTransfer('bt709'), isFalse);
+    expect(loopClipArgs('/c.mp4', '/v.mp4', 9400), containsAllInOrder(['-stream_loop', '-1', '-i', '/c.mp4', '-t', '9.400']));
+    // Every lane clip uses identical encoder settings, so the concat demuxer can join them.
+    for (final args in [sdr, loopClipArgs('/c.mp4', '/v.mp4', 9400), gapVideoArgs('/g.mp4', 10000)]) {
+      expect(args.join(' '), contains(laneVideoCodec.join(' ')));
+    }
   });
 }

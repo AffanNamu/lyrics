@@ -1,5 +1,6 @@
 // Platform work (files, decoding, rendering, sharing) behind one interface so the UI can be tested with fakes.
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -18,8 +19,9 @@ import 'editor_model.dart';
 import 'export_ass.dart';
 import 'letter_scene.dart';
 import 'nature.dart';
-import 'line_images.dart' show lineImageDim;
+import 'line_images.dart' show lineImageDim, lineImageWindows;
 import 'project.dart';
+import 'sync.dart' show maxLineVideoMs;
 import 'stills.dart';
 import 'vocal_detector.dart';
 
@@ -213,6 +215,55 @@ class DeviceServices implements StudioServices {
     }
   }
 
+  /// Is this video HDR (recent iPhones record HLG/Dolby Vision)? Those need converting to normal colours.
+  Future<bool> _isHdr(String path) async {
+    try {
+      final info = (await FFprobeKit.getMediaInformation(path)).getMediaInformation();
+      final v = (info?.getStreams() ?? const []).where((s) => s.getType() == 'video');
+      return v.isNotEmpty && isHdrTransfer(v.first.getStringProperty('color_transfer'));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Prepares every line video once (see stills.dart): its chosen part, cover-cropped to 1080x1920, dimmed,
+  /// HDR converted, 30 fps, without sound, looped to exactly the time its line is on screen. A clip that cannot be
+  /// read is left out (that line keeps the normal background).
+  Future<void> _prepareVideos(Project p, String work, int durationMs, void Function(String)? onStatus) async {
+    final dir = Directory('$work/vids');
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+    dir.createSync(recursive: true);
+    Future<bool> ff(List<String> args) async => ReturnCode.isSuccess(await (await FFmpegKit.executeWithArguments(args)).getReturnCode());
+    final windows = lineImageWindows(p, durationMs: durationMs, videos: true);
+    final byId = {for (final l in p.lines) l.id: l};
+    final ok = <String>{};
+    for (var k = 0; k < windows.length; k++) {
+      final w = windows[k], l = byId[w.lineId]!;
+      onStatus?.call('Preparing videos… ${k + 1}/${windows.length}');
+      await BackgroundRender.update(0, subtitle: 'Preparing videos ${k + 1}/${windows.length}');
+      if (!File(w.path).existsSync()) continue;
+      final clip = '${dir.path}/c$k.mp4', out = '${dir.path}/v$k.mp4';
+      final len = math.min(math.min(w.clipMs, maxLineVideoMs), w.lengthMs);
+      final hdr = await _isHdr(w.path);
+      var good = await ff(prepareClipArgs(w.path, clip, startMs: w.clipStartMs, lenMs: len, hdr: hdr, dim: lineImageDim));
+      // If the HDR conversion is not possible on this phone, colours are a little flat but the clip still shows.
+      if (!good && hdr) good = await ff(prepareClipArgs(w.path, clip, startMs: w.clipStartMs, lenMs: len, dim: lineImageDim));
+      if (!good || !File(clip).existsSync()) continue;
+      if (w.lengthMs > len) {
+        if (!await ff(loopClipArgs(clip, out, w.lengthMs))) continue;
+        File(clip).deleteSync();
+      } else {
+        File(clip).renameSync(out);
+      }
+      l.setVideo(out, startMs: 0, lengthMs: w.lengthMs);
+      ok.add(l.id);
+    }
+    for (final l in p.lines) {
+      if (l.hasVideo && !ok.contains(l.id)) l.clearVideo();
+    }
+    if (ok.isNotEmpty) await ff(gapVideoArgs(gapVideo(work), durationMs + 2000));
+  }
+
   @override
   Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress, String quality = defaultRenderQuality}) async {
     // Started here (while the app is on screen, as iOS requires) so leaving during "Preparing pictures…" is fine too.
@@ -237,6 +288,7 @@ class DeviceServices implements StudioServices {
       onStatus?.call('Preparing pictures…');
       await _preparePictures(p, work.path);
     }
+    if (p.lines.any((l) => l.hasVideo)) await _prepareVideos(p, work.path, durationMs, onStatus);
     // Bundled fonts are copied out of the APK so libass can load them — no system fonts or downloads needed.
     for (final f in _fontFiles) {
       final out = File('${fontsDir.path}/$f');

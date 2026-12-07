@@ -10,6 +10,7 @@ import 'package:lyrics_studio/compress.dart';
 import 'package:lyrics_studio/library.dart';
 import 'package:lyrics_studio/videos_screen.dart';
 import 'package:lyrics_studio/main.dart';
+import 'package:lyrics_studio/line_video.dart';
 import 'package:lyrics_studio/nature.dart' show maxPhotos;
 import 'package:lyrics_studio/playback.dart';
 import 'package:lyrics_studio/project.dart';
@@ -46,7 +47,9 @@ class FakeServices implements StudioServices {
   }
 
   @override
-  Future<({int durationMs, bool hasAudio})> probe(String path) async => (durationMs: 10000, hasAudio: true);
+  int probeMs = 10000;
+  @override
+  Future<({int durationMs, bool hasAudio})> probe(String path) async => (durationMs: probeMs, hasAudio: true);
   @override
   Future<String?> thumbnail(String path, int atMs) async => null;
   int compressCalls = 0;
@@ -295,6 +298,8 @@ void main() {
     expect(keyed('lineImage-'), findsWidgets, reason: 'every line offers an optional picture');
     await tester.tap(second); // "Second line" (23.35 s – 26.85 s)
     await settle(tester);
+    await tester.tap(find.byKey(const Key('addLinePicture')));
+    await settle(tester);
     await seekTo(tester, fake, 21000);
     expect(keyed('lineImageShown-'), findsNothing, reason: 'first line has no picture');
     await seekTo(tester, fake, 24000);
@@ -307,6 +312,84 @@ void main() {
     await settle(tester);
     final lines = svc.rendered!.lines.where((l) => l.hasText).toList();
     expect(lines.map((l) => l.image), [null, startsWith('/fake/images/line_'), null]);
+  });
+
+  testWidgets('a short video on a lyric line: choose 5 seconds of a longer clip, plays in the preview, goes to the export', (tester) async {
+    final shown = <String, int>{};
+    lineVideoLayerBuilder = (w, t) {
+      shown[w.lineId] = w.clipPositionAt(t);
+      return SizedBox(key: ValueKey('lineVideoFake-${w.lineId}'));
+    };
+    clipPartPreviewBuilder = (path, start, len) => Text('part $start', key: const Key('clipPartFake'));
+    final (fake, svc) = await openStudio(tester);
+    await reveal(tester, find.byKey(const Key('tapStart')));
+    await tester.tap(find.byKey(const Key('tapStart')));
+    await tester.pump(const Duration(milliseconds: 100));
+    fake.advance(const Duration(seconds: 20));
+    await tester.tap(find.byKey(const Key('tapButton')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('syncDone')));
+    await settle(tester);
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    await settle(tester);
+    Finder keyed(String prefix) => find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith(prefix));
+    Finder mediaOf(String text) => find.descendant(of: find.ancestor(of: find.text(text), matching: find.byType(ListTile)), matching: keyed('lineImage-'));
+
+    // A 10-second video: the user is asked which 5 seconds to use.
+    svc.probeMs = 10000;
+    await reveal(tester, mediaOf('Second line'));
+    await tester.tap(mediaOf('Second line'));
+    await settle(tester);
+    expect(find.textContaining('up to 5 seconds'), findsWidgets);
+    await tester.tap(find.byKey(const Key('addLineVideo')));
+    await settle(tester);
+    expect(find.text('Choose 5 seconds'), findsOneWidget);
+    expect(find.text('0.0 s – 5.0 s'), findsOneWidget);
+    await tester.drag(find.byKey(const Key('clipSlider')), const Offset(2000, 0));
+    await settle(tester);
+    expect(find.text('5.0 s – 10.0 s'), findsOneWidget, reason: 'slid to the end of the clip');
+    await tester.tap(find.byKey(const Key('useClipPart')));
+    await settle(tester);
+
+    // A 4-second video is used whole, without asking.
+    svc.probeMs = 4000;
+    await reveal(tester, mediaOf('Third line'));
+    await tester.tap(mediaOf('Third line'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('addLineVideo')));
+    await settle(tester);
+    expect(find.text('Choose 5 seconds'), findsNothing);
+
+    await seekTo(tester, fake, 21000);
+    expect(keyed('lineVideoFake-'), findsNothing, reason: 'first line has no video');
+    await seekTo(tester, fake, 24350);
+    expect(keyed('lineVideoFake-'), findsOneWidget);
+    expect(shown.values.last, 6000, reason: 'one second into the line = one second into the chosen part (5 s + 1 s)');
+    expect(inPreview('Second line'), findsOneWidget, reason: 'the words stay on top of the video');
+
+    await reveal(tester, find.byKey(const Key('render')));
+    await tester.tap(find.byKey(const Key('render')));
+    await settle(tester);
+    final lines = svc.rendered!.lines.where((l) => l.hasText).toList();
+    expect(lines.map((l) => l.video), [null, startsWith('/fake/videos/line_'), startsWith('/fake/videos/line_')]);
+    expect(lines.map((l) => l.videoStartMs), [0, 5000, 0]);
+    expect(lines.map((l) => l.videoMs), [0, 5000, 4000]);
+
+    // Choosing a picture for a line replaces its video.
+    await reveal(tester, mediaOf('Third line'));
+    await tester.tap(mediaOf('Third line'));
+    await settle(tester);
+    expect(find.textContaining('plays behind this line'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sheetLineImage')));
+    await settle(tester);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+    await reveal(tester, find.byKey(const Key('render')));
+    await tester.tap(find.byKey(const Key('render')));
+    await settle(tester);
+    final after = svc.rendered!.lines.where((l) => l.hasText).toList();
+    expect(after[2].video, isNull);
+    expect(after[2].image, startsWith('/fake/images/line_'));
   });
 
   testWidgets('projects survive an app restart with their timing', (tester) async {
