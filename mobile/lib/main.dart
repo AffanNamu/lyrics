@@ -1233,7 +1233,7 @@ class _StudioHomeState extends State<StudioHome> with SingleTickerProviderStateM
               Stack(children: [
                 ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: SizedBox(width: 72, height: 96, child: File(p.photos[i]).existsSync() ? Image.file(File(p.photos[i]), fit: BoxFit.cover) : const ColoredBox(color: Colors.black26))),
+                    child: SizedBox(width: 72, height: 96, child: File(p.photos[i]).existsSync() ? Image.file(File(p.photos[i]), fit: BoxFit.cover, cacheWidth: 216) : const ColoredBox(color: Colors.black26))),
                 Positioned(
                     right: 0,
                     top: 0,
@@ -1401,7 +1401,7 @@ class LyricPreview extends StatelessWidget {
           ColoredBox(color: Colors.black.withValues(alpha: p.backgroundDim)),
           if (theme.motion == 'nature') ThemeMotion(theme: theme, sky: false),
         ] else if (img != null && File(img).existsSync())
-          Stack(fit: StackFit.expand, children: [Image.file(File(img), fit: BoxFit.cover), ColoredBox(color: Colors.black.withValues(alpha: p.backgroundDim))])
+          Stack(fit: StackFit.expand, children: [Image.file(File(img), fit: BoxFit.cover, cacheWidth: previewDecodeWidth), ColoredBox(color: Colors.black.withValues(alpha: p.backgroundDim))])
         else
           ThemeMotion(theme: theme),
         if (tMs != null)
@@ -1418,7 +1418,7 @@ class LyricPreview extends StatelessWidget {
                         scale: 1.05,
                         child: FractionalTranslation(
                             translation: Offset(0.025 - 0.05 * w.progressAt(tMs!), 0.025 - 0.05 * w.progressAt(tMs!)),
-                            child: Image.file(File(w.path), fit: BoxFit.cover, width: double.infinity, height: double.infinity, gaplessPlayback: true,
+                            child: Image.file(File(w.path), fit: BoxFit.cover, width: double.infinity, height: double.infinity, gaplessPlayback: true, cacheWidth: previewDecodeWidth,
                                 errorBuilder: (_, __, ___) => const SizedBox()))),
                     const ColoredBox(color: Color.fromRGBO(0, 0, 0, lineImageDim)),
                   ])),

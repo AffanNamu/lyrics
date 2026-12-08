@@ -64,7 +64,7 @@ class DeviceServices implements StudioServices {
   }
 
   static const _audioExt = ['mp3', 'm4a', 'aac', 'wav', 'aif', 'aiff', 'caf', 'flac', 'ogg', 'opus'];
-  static const _imageExt = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'];
+  static const _imageExt = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif'];
   static const _videoExt = ['mp4', 'mov', 'm4v', '3gp', 'mkv', 'webm', 'avi'];
 
   Future<FilePickerResult?> _pick(FileType type, {required bool many, required bool fromFiles}) {
@@ -194,8 +194,14 @@ class DeviceServices implements StudioServices {
     Future<String?> prep(String src, int w, int h, double dim) async {
       final key = '$src|$w|$dim';
       if (done.containsKey(key)) return done[key];
-      final out = '${dir.path}/p${n++}.jpg';
-      return done[key] = File(src).existsSync() && await ff(prepareStillArgs(src, out, w, h, dim: dim)) ? out : null;
+      if (!File(src).existsSync()) return done[key] = null;
+      final k = n++, out = '${dir.path}/p$k.jpg';
+      // The phone shrinks the photo first (see _shrinkPicture); FFmpeg then only sees a small standard picture.
+      final small = await shrinkPicture(src, w, h, '${dir.path}/s$k.png');
+      if (small == null && _isHeif(src)) return done[key] = null; // never hand a raw HEIC to FFmpeg
+      final ok = await ff(prepareStillArgs(small ?? src, out, w, h, dim: dim));
+      if (small != null) _deleteQuietly(small);
+      return done[key] = ok ? out : null;
     }
 
     if (p.photos.isNotEmpty) {
@@ -207,12 +213,21 @@ class DeviceServices implements StudioServices {
       }
       p.photos = photos;
     }
+    if (p.backgroundImage != null) p.backgroundImage = await prep(p.backgroundImage!, 1188, 2112, 0);
     if (p.lines.any((l) => l.image != null)) {
       await ff(gapPictureArgs(gapPicture(work, 1134, 2016), 1134, 2016));
       for (final l in p.lines) {
         if (l.image != null) l.image = await prep(l.image!, 1134, 2016, lineImageDim);
       }
     }
+  }
+
+  static bool _isHeif(String path) => RegExp(r'\.(heic|heif|hif|avif)$', caseSensitive: false).hasMatch(path);
+
+  static void _deleteQuietly(String path) {
+    try {
+      File(path).deleteSync();
+    } catch (_) {}
   }
 
   /// Is this video HDR (recent iPhones record HLG/Dolby Vision)? Those need converting to normal colours.
@@ -284,7 +299,7 @@ class DeviceServices implements StudioServices {
     p.photos.removeWhere((f) => !File(f).existsSync());
     if (p.backgroundImage != null && !File(p.backgroundImage!).existsSync()) p.backgroundImage = null;
     final work = await _dir('render'), exports = await _dir('exports'), fontsDir = await _dir('render/fonts');
-    if (p.photos.isNotEmpty || p.lines.any((l) => l.image != null)) {
+    if (p.photos.isNotEmpty || p.lines.any((l) => l.image != null) || p.backgroundImage != null) {
       onStatus?.call('Preparing pictures…');
       await _preparePictures(p, work.path);
     }
@@ -315,6 +330,18 @@ class DeviceServices implements StudioServices {
   @override
   Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress, String quality = defaultRenderQuality}) async {
     final out = '${(await _dir('exports')).path}/edit_${p.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
+    // Photos are shrunk by the phone first (big iPhone HEIC photos would otherwise go straight into FFmpeg).
+    if (p.clips.any((c) => c.isImage)) {
+      final work = await _dir('render/editor');
+      final (w, h) = p.size;
+      p = EditorProject.fromJson(p.toJson());
+      for (var i = 0; i < p.clips.length; i++) {
+        final c = p.clips[i];
+        if (!c.isImage) continue;
+        final small = await shrinkPicture(c.path, w, h, '${work.path}/e$i.png');
+        if (small != null) p.clips[i] = EditorClip.fromJson({...c.toJson(), 'path': small});
+      }
+    }
     await _run(editorFfmpegArgs(p, out, quality: renderQuality(quality)), p.durationMs, onProgress, title: 'Exporting your edit');
     if (!File(out).existsSync()) throw Exception('The video file was not created.');
     return out;
@@ -374,5 +401,30 @@ class DeviceServices implements StudioServices {
     if (File(out).existsSync()) return out;
     final s = await FFmpegKit.executeWithArguments(['-y', '-ss', (atMs / 1000).toStringAsFixed(2), '-i', path, '-frames:v', '1', '-vf', 'scale=240:-2', out]);
     return ReturnCode.isSuccess(await s.getReturnCode()) && File(out).existsSync() ? out : null;
+  }
+}
+
+/// Decodes a photo with the phone's own image decoder, already shrunk to just cover [w]x[h], and saves it as PNG.
+/// iPhone photos arrive as the camera's original HEIC: on an iPhone 17 that is a 24–48 MP picture made of
+/// hundreds of tiles, which FFmpeg decodes with huge memory (iOS then closes the app). iOS decodes them natively,
+/// straight to the small size, and applies the photo's rotation. Returns null if the picture cannot be read.
+Future<String?> shrinkPicture(String src, int w, int h, String out) async {
+  try {
+    // (the codec takes the buffer and frees it itself)
+    final buf = await ui.ImmutableBuffer.fromFilePath(src);
+    final codec = await ui.instantiateImageCodecWithSize(buf, getTargetSize: (iw, ih) {
+      // Same factor for both sides (so a rotated photo is never stretched), big enough to cover either way round.
+      final k = math.min(1.0, math.max(math.max(w / iw, h / ih), math.max(w / ih, h / iw)));
+      return ui.TargetImageSize(width: math.max(1, (iw * k).round()), height: math.max(1, (ih * k).round()));
+    });
+    final frame = await codec.getNextFrame();
+    codec.dispose();
+    final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+    frame.image.dispose();
+    if (png == null) return null;
+    await File(out).writeAsBytes(png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes), flush: true);
+    return out;
+  } catch (_) {
+    return null;
   }
 }

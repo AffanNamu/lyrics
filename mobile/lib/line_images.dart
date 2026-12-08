@@ -7,6 +7,10 @@ import 'project.dart';
 const lineImageFadeMs = 400;
 const lineImageDim = 0.3;
 
+/// Pictures in the live preview are decoded at most this wide. Without it a 48 MP iPhone 17 photo takes ~200 MB
+/// of memory each time it appears.
+const previewDecodeWidth = 1080;
+
 class LineImageWindow {
   const LineImageWindow(this.lineId, this.path, this.startMs, this.endMs, {this.clipStartMs = 0, this.clipMs = 0});
   final String lineId, path;

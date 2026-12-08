@@ -242,7 +242,7 @@ class _ClipPreviewState extends State<ClipPreview> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.clip.isImage) return Image.file(File(widget.clip.path), fit: BoxFit.contain);
+    if (widget.clip.isImage) return Image.file(File(widget.clip.path), fit: BoxFit.contain, cacheWidth: 1080);
     final v = c;
     if (v == null || !v.value.isInitialized) return const Center(child: CircularProgressIndicator(color: _lime));
     return Center(child: AspectRatio(aspectRatio: v.value.aspectRatio, child: VideoPlayer(v)));

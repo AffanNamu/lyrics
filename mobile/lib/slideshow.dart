@@ -2,6 +2,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'line_images.dart' show previewDecodeWidth;
 import 'nature.dart';
 
 class SlideshowLayer extends StatefulWidget {
@@ -40,7 +41,7 @@ class _SlideshowLayerState extends State<SlideshowLayer> with SingleTickerProvid
         scale: 1.1,
         child: FractionalTranslation(
             translation: Offset(dx, 0),
-            child: File(path).existsSync() ? Image.file(File(path), fit: BoxFit.cover, width: double.infinity, height: double.infinity, gaplessPlayback: true) : const ColoredBox(color: Colors.black)));
+            child: File(path).existsSync() ? Image.file(File(path), fit: BoxFit.cover, width: double.infinity, height: double.infinity, gaplessPlayback: true, cacheWidth: previewDecodeWidth) : const ColoredBox(color: Colors.black)));
   }
 
   @override

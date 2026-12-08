@@ -10,6 +10,7 @@ import UIKit
 public class BackgroundRenderPlugin: NSObject, FlutterPlugin {
   private var uiTask: UIBackgroundTaskIdentifier = .invalid
   private var continued: AnyObject?  // BGContinuedProcessingTask on iOS 26+
+  private var finishContinued: ((Bool) -> Void)?
   private var title = "Rendering video"
   private var subtitle = ""
   private var fraction = 0.0
@@ -52,21 +53,29 @@ public class BackgroundRenderPlugin: NSObject, FlutterPlugin {
   @available(iOS 26.0, *)
   private func submitContinued() {
     guard let bundle = Bundle.main.bundleIdentifier else { return }
+    // iOS throws (and closes the app) if the identifier is not allowed in Info.plist, so check first.
+    let allowed = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+    guard allowed.contains("\(bundle).render.*") else { return }
     // A new identifier each time: an identifier can only be registered once per launch.
     let id = "\(bundle).render.\(UUID().uuidString)"
-    let ok = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { [weak self] task in
-      guard let task = task as? BGContinuedProcessingTask else { task.setTaskCompleted(success: false); return }
-      DispatchQueue.main.async {
-        guard let self = self else { task.setTaskCompleted(success: false); return }
-        task.expirationHandler = { [weak self] in
-          // iOS needs the resources back: the app will be suspended and the render continues when reopened.
-          DispatchQueue.main.async { self?.continued = nil }
-          task.setTaskCompleted(success: false)
-        }
-        task.progress.totalUnitCount = 1000
-        self.continued = task
-        self.report()
+    // The handler runs on the main queue, so the expiration handler is in place before it returns.
+    let ok = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: DispatchQueue.main) { [weak self] task in
+      var finished = false
+      let finish: (Bool) -> Void = { success in
+        guard !finished else { return }  // completing a task twice is not allowed
+        finished = true
+        task.setTaskCompleted(success: success)
       }
+      task.expirationHandler = { [weak self] in
+        // iOS needs the resources back: the app is suspended and the render continues when reopened.
+        if let self = self, self.continued === task { self.continued = nil; self.finishContinued = nil }
+        finish(false)
+      }
+      guard let self = self, let continuedTask = task as? BGContinuedProcessingTask else { finish(false); return }
+      continuedTask.progress.totalUnitCount = 1000
+      self.continued = continuedTask
+      self.finishContinued = finish
+      self.report()
     }
     guard ok else { return }
     let request = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: subtitle)
@@ -82,10 +91,11 @@ public class BackgroundRenderPlugin: NSObject, FlutterPlugin {
   }
 
   private func stop(success: Bool) {
-    if #available(iOS 26.0, *), let task = continued as? BGContinuedProcessingTask {
-      task.progress.completedUnitCount = success ? 1000 : task.progress.completedUnitCount
-      task.setTaskCompleted(success: success)
+    if #available(iOS 26.0, *), let task = continued as? BGContinuedProcessingTask, success {
+      task.progress.completedUnitCount = 1000
     }
+    finishContinued?(success)
+    finishContinued = nil
     continued = nil
     endUiTask()
   }
