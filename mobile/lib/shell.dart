@@ -6,6 +6,8 @@ import 'main.dart';
 import 'playback.dart';
 import 'compress_screen.dart';
 import 'pick_source.dart';
+import 'render_log.dart';
+import 'package:share_plus/share_plus.dart';
 import 'services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'videos_screen.dart';
@@ -28,6 +30,40 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     app.addListener(_changed);
     Library.instance.load();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _lastRenderStopped());
+  }
+
+  /// If the phone closed the app in the middle of a render, say where it stopped and offer to send the diary.
+  Future<void> _lastRenderStopped() async {
+    final diary = await RenderLog.unfinished();
+    if (diary == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('The last render did not finish'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('The phone closed the app while it was rendering. It stopped at:'),
+            const SizedBox(height: 8),
+            Text(RenderLog.lastStep(diary), key: const Key('renderStoppedAt'), style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            const Text('Please send this report to the LYRICS team so we can fix it.', style: TextStyle(color: Colors.white60)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
+          FilledButton.icon(
+              key: const Key('shareRenderDiary'),
+              onPressed: () async {
+                await SharePlus.instance.share(ShareParams(text: diary, subject: 'LYRICS render report')).catchError((_) => ShareResult.unavailable);
+                if (c.mounted) Navigator.pop(c);
+              },
+              icon: const Icon(Icons.ios_share),
+              label: const Text('Send report')),
+        ],
+      ),
+    );
+    await RenderLog.clear();
   }
 
   @override

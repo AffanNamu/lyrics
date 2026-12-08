@@ -36,6 +36,11 @@ class BackgroundRenderPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, A
                     send(RenderService.ACTION_START, call.argument<String>("title"), call.argument<String>("subtitle"), 0.0)
                 }
                 "update" -> send(RenderService.ACTION_UPDATE, null, call.argument<String>("subtitle"), call.argument<Double>("fraction") ?: 0.0)
+                "deviceInfo" -> {
+                    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                    val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+                    return result.success(mapOf("model" to "${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE}", "availableMb" to (mi.availMem / 1048576).toInt()))
+                }
                 "stop" -> RenderService.stop(context, call.argument<Boolean>("success") ?: true, call.argument<String>("message"))
                 else -> return result.notImplemented()
             }

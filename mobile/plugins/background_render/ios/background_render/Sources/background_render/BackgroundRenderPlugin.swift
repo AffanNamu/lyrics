@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Flutter
 import UIKit
+import os
 
 /// Keeps a render running after the user leaves the app.
 /// iOS 26+: BGContinuedProcessingTask (user-started work that continues in the background; iOS shows its progress).
@@ -34,6 +35,13 @@ public class BackgroundRenderPlugin: NSObject, FlutterPlugin {
       subtitle = a["subtitle"] as? String ?? subtitle
       report()
       result(nil)
+    case "deviceInfo":
+      var sys = utsname()
+      uname(&sys)
+      let model = withUnsafePointer(to: &sys.machine) { $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) } }
+      var info: [String: Any] = ["model": "\(model) iOS \(UIDevice.current.systemVersion)"]
+      if #available(iOS 13.0, *) { info["availableMb"] = Int(os_proc_available_memory() / 1_048_576) }
+      result(info)
     case "stop":
       stop(success: a["success"] as? Bool ?? true)
       result(nil)

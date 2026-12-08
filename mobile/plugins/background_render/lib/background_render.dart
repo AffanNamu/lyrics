@@ -17,6 +17,17 @@ class BackgroundRender {
   /// Call when the job ends (finished, failed or cancelled).
   static Future<void> stop({bool success = true, String? message}) => _call('stop', {'success': success, 'message': message});
 
+  /// Phone model, OS version and how much memory this app may still use (MB), for the render diary.
+  /// Null fields where the platform cannot tell.
+  static Future<({String? model, int? availableMb})> deviceInfo() async {
+    try {
+      final m = await _ch.invokeMapMethod<String, Object?>('deviceInfo');
+      return (model: m?['model'] as String?, availableMb: (m?['availableMb'] as num?)?.toInt());
+    } catch (_) {
+      return (model: null, availableMb: null);
+    }
+  }
+
   static Future<void> _call(String m, Map<String, Object?> a) async {
     try {
       await _ch.invokeMethod(m, a);

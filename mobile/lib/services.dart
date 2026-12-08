@@ -21,6 +21,7 @@ import 'letter_scene.dart';
 import 'nature.dart';
 import 'line_images.dart' show lineImageDim, lineImageWindows;
 import 'project.dart';
+import 'render_log.dart';
 import 'sync.dart' show maxLineVideoMs;
 import 'stills.dart';
 import 'vocal_detector.dart';
@@ -162,6 +163,7 @@ class DeviceServices implements StudioServices {
         onProgress?.call(f);
         final pct = (f * 100).floor();
         if (pct != shown) {
+          if (pct ~/ 10 != shown ~/ 10) RenderLog.step('encoding $pct%');
           shown = pct; // the system progress only needs whole percents
           BackgroundRender.update(f, subtitle: '$pct% — you can leave the app');
         }
@@ -196,9 +198,11 @@ class DeviceServices implements StudioServices {
       if (done.containsKey(key)) return done[key];
       if (!File(src).existsSync()) return done[key] = null;
       final k = n++, out = '${dir.path}/p$k.jpg';
+      await RenderLog.step('picture ${k + 1}: shrink ${src.split('.').last} (${(File(src).lengthSync() / 1e6).toStringAsFixed(1)} MB)');
       // The phone shrinks the photo first (see _shrinkPicture); FFmpeg then only sees a small standard picture.
       final small = await shrinkPicture(src, w, h, '${dir.path}/s$k.png');
       if (small == null && _isHeif(src)) return done[key] = null; // never hand a raw HEIC to FFmpeg
+      await RenderLog.step('picture ${k + 1}: ${small == null ? 'FFmpeg (phone could not read it)' : 'FFmpeg'}');
       final ok = await ff(prepareStillArgs(small ?? src, out, w, h, dim: dim));
       if (small != null) _deleteQuietly(small);
       return done[key] = ok ? out : null;
@@ -257,14 +261,17 @@ class DeviceServices implements StudioServices {
       onStatus?.call('Preparing videos… ${k + 1}/${windows.length}');
       await BackgroundRender.update(0, subtitle: 'Preparing videos ${k + 1}/${windows.length}');
       if (!File(w.path).existsSync()) continue;
+      await RenderLog.step('video ${k + 1}/${windows.length}: read ${w.path.split('.').last} (${(File(w.path).lengthSync() / 1e6).toStringAsFixed(1)} MB)');
       final clip = '${dir.path}/c$k.mp4', out = '${dir.path}/v$k.mp4';
       final len = math.min(math.min(w.clipMs, maxLineVideoMs), w.lengthMs);
       final hdr = await _isHdr(w.path);
+      await RenderLog.step('video ${k + 1}: cut${hdr ? ' + HDR' : ''}');
       var good = await ff(prepareClipArgs(w.path, clip, startMs: w.clipStartMs, lenMs: len, hdr: hdr, dim: lineImageDim));
       // If the HDR conversion is not possible on this phone, colours are a little flat but the clip still shows.
       if (!good && hdr) good = await ff(prepareClipArgs(w.path, clip, startMs: w.clipStartMs, lenMs: len, dim: lineImageDim));
       if (!good || !File(clip).existsSync()) continue;
       if (w.lengthMs > len) {
+        await RenderLog.step('video ${k + 1}: loop');
         if (!await ff(loopClipArgs(clip, out, w.lengthMs))) continue;
         File(clip).deleteSync();
       } else {
@@ -281,13 +288,21 @@ class DeviceServices implements StudioServices {
 
   @override
   Future<String> render(Project p, {required int durationMs, required String bgHex, required String accentHex, void Function(String)? onStatus, void Function(double)? onProgress, String quality = defaultRenderQuality}) async {
+    final pics = p.lines.where((l) => l.image != null).length, vids = p.lines.where((l) => l.hasVideo).length;
+    await RenderLog.begin('Lyric video: ${p.lines.length} lines, $pics line pictures, $vids line videos, ${p.photos.length} photos, '
+        '${(durationMs / 1000).round()} s, quality $quality');
+    await RenderLog.step('background task');
     // Started here (while the app is on screen, as iOS requires) so leaving during "Preparing pictures…" is fine too.
     await BackgroundRender.start('Rendering ${p.title.isEmpty ? 'your lyric video' : p.title}', subtitle: 'Preparing…');
     var ok = false;
     try {
       final out = await _render(p, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex, onStatus: onStatus, onProgress: onProgress, quality: quality);
       ok = true;
+      await RenderLog.end('done');
       return out;
+    } catch (e) {
+      await RenderLog.end('failed: $e');
+      rethrow;
     } finally {
       await BackgroundRender.stop(success: ok);
     }
@@ -321,6 +336,7 @@ class DeviceServices implements StudioServices {
       sceneBg = await _png('${work.path}/nature_bg.png', (c, s) => paintNatureSky(c, s, natureOf(p.theme)!));
     }
     onStatus?.call('Rendering 1080 × 1920 MP4 on this phone…');
+    await RenderLog.step('encoding starts');
     await _run(ffmpegArgs(letterBg: letterBg, sceneBg: sceneBg, p: p, assPath: assFile.path, fontsDir: fontsDir.path, output: output, durationMs: durationMs, bgHex: bgHex, accentHex: accentHex, quality: renderQuality(quality)),
         durationMs, onProgress, background: false);
     if (!File(output).existsSync()) throw Exception('The video file was not created.');
@@ -330,6 +346,7 @@ class DeviceServices implements StudioServices {
   @override
   Future<String> renderEditor(EditorProject p, {void Function(double)? onProgress, String quality = defaultRenderQuality}) async {
     final out = '${(await _dir('exports')).path}/edit_${p.id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
+    await RenderLog.begin('Video Editor: ${p.clips.length} clips (${p.clips.where((c) => c.isImage).length} photos), ${(p.durationMs / 1000).round()} s, quality $quality');
     // Photos are shrunk by the phone first (big iPhone HEIC photos would otherwise go straight into FFmpeg).
     if (p.clips.any((c) => c.isImage)) {
       final work = await _dir('render/editor');
@@ -342,7 +359,14 @@ class DeviceServices implements StudioServices {
         if (small != null) p.clips[i] = EditorClip.fromJson({...c.toJson(), 'path': small});
       }
     }
-    await _run(editorFfmpegArgs(p, out, quality: renderQuality(quality)), p.durationMs, onProgress, title: 'Exporting your edit');
+    await RenderLog.step('encoding starts');
+    try {
+      await _run(editorFfmpegArgs(p, out, quality: renderQuality(quality)), p.durationMs, onProgress, title: 'Exporting your edit');
+    } catch (e) {
+      await RenderLog.end('failed: $e');
+      rethrow;
+    }
+    await RenderLog.end('done');
     if (!File(out).existsSync()) throw Exception('The video file was not created.');
     return out;
   }
